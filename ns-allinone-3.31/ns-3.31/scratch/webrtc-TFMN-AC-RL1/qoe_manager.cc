@@ -1,4 +1,5 @@
 #include "qoe_manager.h"
+#include "mu_gain.h"
 #include "ns3/log.h"
 #include "ns3/simulator.h"
 #include <algorithm>
@@ -10,7 +11,8 @@ NS_LOG_COMPONENT_DEFINE("QoEManager");
 QoEIntegrationManager::QoEIntegrationManager() 
         : oscc_controller_(nullptr), rl_manager_(nullptr), bw_changer_(nullptr), 
             webrtc_sender_(nullptr), mu_learner_(nullptr), use_learner_(false),
-            ema_recv_rate_bps_(0.0), ema_alpha_(0.2) {}
+            gain_shaping_enabled_(true), ema_recv_rate_bps_(0.0), ema_alpha_(0.2),
+            last_applied_gain_(1.0, 1.0) {}
 
 void QoEIntegrationManager::SetOSCCController(OSCCController* controller) {
     oscc_controller_ = controller;
@@ -73,6 +75,24 @@ double QoEIntegrationManager::ComputeGccTrend() const {
     return (recent_avg - older_avg) / older_avg;
 }
 
+double QoEIntegrationManager::ComputeGccPeakRatio(double current_gcc_bps, Time now) const {
+    if (current_gcc_bps <= 0.0 || bandwidth_history_.empty()) {
+        return 1.0;
+    }
+    const Time lookback = Seconds(3.0);
+    double peak = current_gcc_bps;
+    for (auto it = bandwidth_history_.rbegin(); it != bandwidth_history_.rend(); ++it) {
+        if (now - it->timestamp > lookback) {
+            break;
+        }
+        peak = std::max(peak, it->gcc_bandwidth);
+    }
+    if (peak <= 0.0) {
+        return 1.0;
+    }
+    return current_gcc_bps / peak;
+}
+
 void QoEIntegrationManager::UpdateDelayEma(double delay_ms) {
     if (ema_delay_ms_ <= 0.0) {
         ema_delay_ms_ = delay_ms;
@@ -105,46 +125,119 @@ MuFeedbackContext QoEIntegrationManager::BuildMuFeedbackContext(Time now, double
     feedback.delay_ema_ms = (ema_delay_ms_ > 0.0) ? ema_delay_ms_ : delay_ms;
     feedback.gcc_bw_bps = gcc_bw;
     feedback.gcc_trend = ComputeGccTrend();
+    feedback.gcc_peak_ratio = ComputeGccPeakRatio(gcc_bw, now);
     return feedback;
 }
 
-void QoEIntegrationManager::ApplyMuToSender(double mu) {
-    if (!webrtc_sender_) {
+void QoEIntegrationManager::ApplyMuGainToSender(const MuGainPair& gain, uint32_t gcc_bw_bps,
+                                                double trace_bw_bps, double bw_util,
+                                                double t_remain_s, double frame_budget_s,
+                                                uint32_t frame_bytes_remaining) {
+    if (!webrtc_sender_ || gcc_bw_bps == 0) {
         return;
     }
-    // MuLearner：μ 由 RL/查表决策；通过 SetMuPassive 映射为 target=gcc×μ（不另加时间窗压制）
-    const bool use_table_learner =
-        rl_manager_ && rl_manager_->IsLearnerEnabled();
-    if (use_table_learner) {
-        webrtc_sender_->SetMuPassive(mu);
-    } else {
-        webrtc_sender_->UpdateMuDynamic(mu);
+    if (!gain_shaping_enabled_ || !rl_manager_ || !rl_manager_->IsGainShapingEnabled()) {
+        return;
     }
+    const MuGainPolicyConfig& pol = rl_manager_->GetMuGainPolicy();
+
+    double link_trace_bw = trace_bw_bps;
+    if (link_trace_bw <= 0.0 && bw_changer_) {
+        link_trace_bw =
+            bw_changer_->GetTraceBandwidthAtTime(Simulator::Now().GetMilliSeconds());
+    }
+    double util = bw_util;
+    if (util <= 0.0 && link_trace_bw > 0.0 && ema_recv_rate_bps_ > 0.0) {
+        util = std::min(ema_recv_rate_bps_ / link_trace_bw, 1.0);
+    }
+    if (util <= 0.0) {
+        util = 0.5;
+    }
+
+    MuGainPair shaped_gain = gain;
+    if (t_remain_s >= 0.0 && frame_budget_s > 0.0) {
+        double applied_target = 0.0;
+        if (webrtc_sender_) {
+            applied_target = static_cast<double>(webrtc_sender_->GetLastAppliedTargetBps());
+        }
+        shaped_gain = ApplyDeadlineProximityGuard(
+            shaped_gain, t_remain_s, frame_budget_s, applied_target,
+            frame_bytes_remaining, pol);
+    }
+
+    MuFeedbackContext fb =
+        BuildMuFeedbackContext(Simulator::Now(), gcc_bw_bps, rl_manager_->GetCurrentDelay());
+    fb.bandwidth_utilization = util;
+    bool under_util = IsUnderUtilProbe(fb, pol);
+    if (t_remain_s >= 0.0 && frame_budget_s > 0.0 &&
+        t_remain_s < frame_budget_s * pol.deadline_guard_t_remain_frac) {
+        under_util = false;
+    }
+
+    double cap_ratio = pol.target_up_cap_ratio;
+    double max_rise_ratio = pol.max_rise_ratio_per_step;
+    uint32_t max_rise_bps = static_cast<uint32_t>(pol.max_rise_bps_per_step);
+    if (under_util) {
+        cap_ratio = pol.under_util_cap_ratio;
+        max_rise_ratio = pol.under_util_max_rise_ratio;
+    }
+
+    uint32_t link_cap_bps = 0;
+    if (pol.trace_cap_ratio > 1.0 && link_trace_bw > 0.0) {
+        link_cap_bps = static_cast<uint32_t>(link_trace_bw * pol.trace_cap_ratio);
+    }
+
+    webrtc_sender_->ApplyGccGainShaping(
+        gcc_bw_bps, shaped_gain.mu_up, shaped_gain.mu_down,
+        cap_ratio, max_rise_ratio, max_rise_bps,
+        link_cap_bps, under_util, pol.under_util_probe_gap_frac,
+        pol.max_fall_ratio_per_step,
+        static_cast<uint32_t>(pol.target_hold_floor_bps),
+        static_cast<uint32_t>(pol.gcc_bw_floor_bps),
+        static_cast<uint32_t>(pol.gcc_collapse_cooldown_ms),
+        pol.target_ema_alpha);
+    last_applied_gain_ = shaped_gain;
 }
 
-void QoEIntegrationManager::MaybeRefreshMu(Time now, double gcc_bw, uint32_t Rt) {
-    // Route A：μ 在 Rt 组边界统一决策，不在带宽记录路径刷新
-    if (use_learner_ && rl_manager_ && rl_manager_->IsLearnerEnabled()) {
+void QoEIntegrationManager::ApplyMuToSender(double mu) {
+    ApplyMuGainToSender(MuGainPair(mu, mu), 0, 0.0, 1.0);
+}
+
+void QoEIntegrationManager::ApplyPerPacketGainShaping(Time now, double gcc_bw, uint32_t Rt,
+                                                      double bw_util, double t_remain_s,
+                                                      double frame_budget_s, double delay_ms,
+                                                      double link_trace_bw,
+                                                      uint32_t frame_bytes_remaining) {
+    if (!gain_shaping_enabled_ || !rl_manager_ || !rl_manager_->IsGainShapingEnabled()) {
         return;
     }
-    if (refreshing_mu_ || !use_learner_ || !rl_manager_ || !rl_manager_->IsLearnerEnabled()) {
-        return;
+    MuFeedbackContext feedback = BuildMuFeedbackContext(now, gcc_bw, delay_ms);
+    feedback.bandwidth_utilization = bw_util;
+    rl_manager_->SetDecisionContext(feedback, Rt, t_remain_s, frame_budget_s);
+    (void)frame_budget_s;
+
+    MuGainPair gain = rl_manager_->ComputeMuGain(Rt, feedback);
+    const MuGainPolicyConfig& pol = rl_manager_->GetMuGainPolicy();
+    double applied_target = 0.0;
+    if (webrtc_sender_) {
+        applied_target = static_cast<double>(webrtc_sender_->GetLastAppliedTargetBps());
     }
-    if (gcc_bw <= 0.0) {
-        return;
+    gain = ApplyDeadlineProximityGuard(gain, t_remain_s, frame_budget_s, applied_target,
+                                       frame_bytes_remaining, pol);
+    const bool under_util = IsUnderUtilProbe(feedback, pol) &&
+                            t_remain_s >= frame_budget_s * pol.deadline_guard_t_remain_frac;
+    const bool interval_ok =
+        (last_gain_apply_time_ == Seconds(0)) ||
+        (now - last_gain_apply_time_ >= MilliSeconds(pol.gain_apply_interval_ms));
+    const bool changed =
+        std::abs(gain.mu_up - last_applied_gain_.mu_up) > 0.004 ||
+        std::abs(gain.mu_down - last_applied_gain_.mu_down) > 0.004;
+    if (interval_ok && (changed || under_util)) {
+        ApplyMuGainToSender(gain, static_cast<uint32_t>(gcc_bw), link_trace_bw, bw_util,
+                            t_remain_s, frame_budget_s, frame_bytes_remaining);
+        rl_manager_->SetMu(gain.EffectiveMu());
+        last_gain_apply_time_ = now;
     }
-    refreshing_mu_ = true;
-    const double delay_ms = rl_manager_->GetCurrentDelay();
-    const MuFeedbackContext feedback = BuildMuFeedbackContext(now, gcc_bw, delay_ms);
-    const double mu_prev = rl_manager_->GetCurrentMu();
-    const double learner_mu = rl_manager_->GetLearnerMu(Rt, feedback);
-    if (std::abs(learner_mu - mu_prev) > 0.001) {
-        ApplyMuToSender(learner_mu);
-        NS_LOG_DEBUG("MuLearner: Refreshed mu=" << learner_mu << " at t="
-                    << now.GetSeconds() << "s, Rt=" << Rt
-                    << ", eff_loss=" << feedback.EffectiveLoss());
-    }
-    refreshing_mu_ = false;
 }
 
 void QoEIntegrationManager::OnPacketReceived(const FramePacketInfo& info, const FrameStatistics& frame_stats) {
@@ -167,6 +260,11 @@ void QoEIntegrationManager::OnPacketReceived(const FramePacketInfo& info, const 
         trace_rtt = bw_changer_->GetRTTAtTime(ts_ms);
     }
 
+    double link_trace_bw = trace_bw;
+    if (bw_changer_) {
+        link_trace_bw = bw_changer_->GetTraceBandwidthAtTime(ts_ms);
+    }
+
     UpdateDelayEma(delay_ms);
     rl_manager_->UpdateNetworkState(delay_ms, trace_loss, MilliSeconds(trace_rtt));
     
@@ -182,29 +280,73 @@ void QoEIntegrationManager::OnPacketReceived(const FramePacketInfo& info, const 
     double gcc_bw = GetNearestGccBandwidth(now);
     if (gcc_bw <= 0) gcc_bw = trace_bw * 0.7;
     
-    // Use GCC-reported original bandwidth (gcc_bw) for Rt calculation to avoid
-    // inflated Rt when scaled bandwidth or trace bandwidth is used.
-    uint32_t Rt = rl_manager_->CalculateTransmissionOpportunities(now, frame_stats.playout_deadline, 
-                                                                info.packet_size, gcc_bw);
+    double applied_target_bw = 0.0;
+    if (webrtc_sender_) {
+        applied_target_bw = static_cast<double>(webrtc_sender_->GetLastAppliedTargetBps());
+    }
+    const MuGainPolicyConfig& rt_pol = rl_manager_->GetMuGainPolicy();
+    const double bw_for_rt = std::max({
+        gcc_bw,
+        applied_target_bw * rt_pol.rt_bw_applied_blend,
+        ema_recv_rate_bps_,
+        trace_bw * 0.35,
+        200000.0});
+    uint32_t Rt_raw = rl_manager_->CalculateTransmissionOpportunities(
+        now, frame_stats.playout_deadline, info.packet_size, bw_for_rt);
+    uint32_t Rt = Rt_raw;
+    if (Rt_raw < last_rt_for_mu_ && last_rt_for_mu_ > 0) {
+        const uint32_t rt_floor = static_cast<uint32_t>(
+            static_cast<double>(last_rt_for_mu_) * (1.0 - rt_pol.rt_slew_drop_frac));
+        Rt = std::max(Rt_raw, rt_floor);
+    }
     last_rt_for_mu_ = Rt;
-    
+
+    const double t_remain_s =
+        std::max((frame_stats.playout_deadline - now).GetSeconds(), 0.0);
+    const double frame_budget_s = std::max(
+        (frame_stats.playout_deadline - send_time).GetSeconds(), 0.04);
+
+    double recv_duration_s = std::max(delay_ms / 1000.0, 0.001);
+    double instant_recv_rate_bps =
+        (static_cast<double>(frame_stats.frame_size) * 8.0) / recv_duration_s;
+    if (ema_recv_rate_bps_ <= 0.0) {
+        ema_recv_rate_bps_ = instant_recv_rate_bps;
+    } else {
+        ema_recv_rate_bps_ =
+            ema_alpha_ * instant_recv_rate_bps + (1.0 - ema_alpha_) * ema_recv_rate_bps_;
+    }
+    const double recv_rate_bps = ema_recv_rate_bps_;
+    double bw_util = (link_trace_bw > 0) ? (recv_rate_bps / link_trace_bw) : 0.0;
+    bw_util = std::min(std::max(bw_util, 0.0), 1.0);
     double mu = rl_manager_->GetCurrentMu();
 
-    // Route A：每包只更新决策上下文；μ 在 Rt 组边界由 RLStateManager 决策
-    if (use_learner_ && rl_manager_->IsLearnerEnabled()) {
-        const MuFeedbackContext feedback =
-            BuildMuFeedbackContext(now, gcc_bw, delay_ms);
-        const double t_remain_s =
-            std::max((frame_stats.playout_deadline - now).GetSeconds(), 0.0);
-        rl_manager_->SetDecisionContext(feedback, Rt, t_remain_s);
+    uint32_t frame_bytes_remaining = 0;
+    if (frame_stats.frame_size > 0 && frame_stats.packets_received > 0) {
+        const double recv_frac = std::min(
+            static_cast<double>(frame_stats.frame_size) /
+                std::max(static_cast<double>(frame_stats.packets_received) * 1500.0, 1.0),
+            1.0);
+        if (recv_frac < 1.0) {
+            frame_bytes_remaining = static_cast<uint32_t>(
+                static_cast<double>(frame_stats.frame_size) * (1.0 - recv_frac));
+        }
+    } else if (frame_stats.frame_size > 0) {
+        frame_bytes_remaining = frame_stats.frame_size;
     }
-    // 回退到OSCC（仍可按包更新）
-    else if (oscc_controller_ && oscc_controller_->IsEnabled()) {
-        double oscc_mu = oscc_controller_->GetMuForPacket(info.frame_id, Rt);
+
+    if (use_learner_ && rl_manager_->IsLearnerEnabled()) {
+        ApplyPerPacketGainShaping(now, gcc_bw, Rt, bw_util, t_remain_s, frame_budget_s,
+                                  delay_ms, link_trace_bw, frame_bytes_remaining);
+        mu = rl_manager_->GetCurrentMu();
+    } else if (oscc_controller_ && oscc_controller_->IsEnabled()) {
+        const double oscc_mu = oscc_controller_->GetMuForPacket(info.frame_id, Rt);
         if (std::abs(oscc_mu - mu) > 0.001) {
             mu = oscc_mu;
             rl_manager_->SetMu(mu);
-            ApplyMuToSender(mu);
+            const double up = std::max(oscc_mu, 1.0);
+            const double down = std::min(oscc_mu, 1.0);
+            ApplyMuGainToSender(MuGainPair(up, down), static_cast<uint32_t>(gcc_bw),
+                                link_trace_bw, bw_util);
         }
     }
     
@@ -215,16 +357,6 @@ void QoEIntegrationManager::OnPacketReceived(const FramePacketInfo& info, const 
     if (now > frame_stats.playout_deadline) {
         miss_deadline_time = (now - frame_stats.playout_deadline).GetSeconds();
     }
-
-    double recv_duration_s = std::max(delay_ms / 1000.0, 0.001);
-    double instant_recv_rate_bps = (static_cast<double>(frame_stats.frame_size) * 8.0) / recv_duration_s;
-    // 更新 EMA 平滑接收速率
-    if (ema_recv_rate_bps_ <= 0.0) ema_recv_rate_bps_ = instant_recv_rate_bps;
-    else ema_recv_rate_bps_ = ema_alpha_ * instant_recv_rate_bps + (1.0 - ema_alpha_) * ema_recv_rate_bps_;
-    double recv_rate_bps = ema_recv_rate_bps_;
-    double bw_util = (trace_bw > 0) ? (recv_rate_bps / trace_bw) : 0.0;
-    if (bw_util < 0.0) bw_util = 0.0;
-    if (bw_util > 1.0) bw_util = 1.0;
 
     double p_delay = 0.0;
     double p_loss = 0.0;
@@ -403,16 +535,16 @@ void QoEIntegrationManager::SimulateLossFromTrace() {
     oscc_controller_->UpdateLossWindow(packet_lost);
 }
 
-void QoEIntegrationManager::AddBandwidthRecord(Time timestamp, double trace_bw, double gcc_bw, double scaled_bw, double mu) {
+void QoEIntegrationManager::AddBandwidthRecord(Time timestamp, double trace_bw, double gcc_bw,
+                                               double scaled_bw, double mu) {
     Time cleanup_threshold = timestamp - Seconds(60);
     while (!bandwidth_history_.empty() && bandwidth_history_.front().timestamp < cleanup_threshold) {
         bandwidth_history_.pop_front();
     }
-    bandwidth_history_.push_back(BandwidthRecord(timestamp, trace_bw, gcc_bw, scaled_bw, mu));
-
-    if (!refreshing_mu_ && gcc_bw > 0.0) {
-        MaybeRefreshMu(timestamp, gcc_bw, last_rt_for_mu_);
-    }
+    const double up = last_applied_gain_.mu_up;
+    const double down = last_applied_gain_.mu_down;
+    bandwidth_history_.push_back(
+        BandwidthRecord(timestamp, trace_bw, gcc_bw, scaled_bw, mu, up, down));
 }
 
 double QoEIntegrationManager::GetNearestGccBandwidth(Time timestamp) const {
@@ -462,13 +594,16 @@ void QoEIntegrationManager::OutputBandwidthHistory(const std::string& filename) 
         return;
     }
     
-    file << "timestamp,trace_bandwidth,gcc_bandwidth,scaled_bandwidth,mu" << std::endl;
+    file << "timestamp,trace_bandwidth,gcc_bandwidth,scaled_bandwidth,mu,mu_up,mu_down"
+         << std::endl;
     for (const auto& record : bandwidth_history_) {
         file << record.timestamp.GetSeconds() << ","
              << record.trace_bandwidth << ","
              << record.gcc_bandwidth << ","
              << record.scaled_bandwidth << ","
-             << record.mu_value << std::endl;
+             << record.mu_value << ","
+             << record.mu_up << ","
+             << record.mu_down << std::endl;
     }
     
     file.close();

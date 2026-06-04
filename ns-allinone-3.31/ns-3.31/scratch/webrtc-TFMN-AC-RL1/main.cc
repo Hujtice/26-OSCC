@@ -305,15 +305,21 @@ int main(int argc, char* argv[]) {
                       << train_episodes << " (instance=" << run_instance << ") =========="
                       << std::endl;
         }
+        std::cerr << "[progress] Starting episode " << ep << "/" << train_episodes << std::endl;
+        const bool exit_process_when_done = (ep == train_episodes);
         run_single_trace_simulation(trace_file, run_instance, controller_type, 1, mb, ls, folder, mu, oscc_mode,
                                    fps, run_frame_trace, skip_frame_enabled, learner_mode, learner_type,
                                    mu_table_model_path, learner_mu_min, frame_terminal_weight, table_lookup_mode,
                                    loss_window_s, burst_loss_window_s, mu_probe_boost_max,
                                    mu_congestion_burst_loss, mu_congestion_window_loss, mu_delay_rise_ms,
-                                   group_loss_penalty_weight, bandit_model_path);
+                                   group_loss_penalty_weight, bandit_model_path, exit_process_when_done);
+        if (train_episodes > 1 && ep < train_episodes) {
+            std::cerr << "[progress] Episode " << ep << "/" << train_episodes << " complete, continuing..." << std::endl;
+        }
     }
     
     std::cout << "=== WebRTC TraceAll-Frame with Real Frame Analysis Completed Successfully ===" << std::endl;
+    std::cerr << "[progress] All episodes finished, exiting normally" << std::endl;
 
     // 正常结束（支持 train_episodes>1 多轮持续学习）
     return 0;

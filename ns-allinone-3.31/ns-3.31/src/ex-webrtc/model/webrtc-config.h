@@ -25,6 +25,8 @@ public:
     ~WebrtcSessionManager();
     void CreateClients();
     void GenerateKeyFrame();
+    // 显式释放 video stream 与 CallClient（须在 Simulator::Destroy 之前调用）
+    void Shutdown();
 private:
     friend class WebrtcSender;
     friend class WebrtcReceiver;

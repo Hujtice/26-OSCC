@@ -67,9 +67,23 @@ public:
     
     // OSCC集成：运行时动态更新μ值（会 SetTargetBitrate，慎用）
     void UpdateMuDynamic(double new_mu);
-    // 仅更新 μ 供 GetScaledBandwidth 使用（lookup-only 推荐）
-    // 注：SetMuPassive 会 debounce 调用 ApplyBandwidthScalingToController
+    // 仅更新 μ 供 GetScaledBandwidth 使用（legacy）
     void SetMuPassive(double new_mu);
+
+    // Route B：对 GCC 估计变化做非对称塑形（μ_up 加速跟涨，μ_down 减缓跟跌）
+    void ApplyGccGainShaping(uint32_t gcc_bw_bps, double mu_up, double mu_down,
+                             double target_up_cap_ratio = 1.06,
+                             double max_rise_ratio = 0.08,
+                             uint32_t max_rise_bps = 300000,
+                             uint32_t link_cap_bps = 0,
+                             bool under_util_probe = false,
+                             double under_util_probe_gap_frac = 0.15,
+                             double max_fall_ratio = 0.06,
+                             uint32_t target_hold_floor_bps = 200000,
+                             uint32_t gcc_collapse_floor_bps = 100000,
+                             uint32_t gcc_collapse_cooldown_ms = 3000,
+                             double target_ema_alpha = 0.40);
+    double GetLastAppliedTargetBps() const { return m_applied_target_bps; }
 
     // 新增：由 trace 调用以请求 sender 下发目标比特率（单位 bps）
     void SetTargetBitrate(uint32_t target_bps);
@@ -78,6 +92,9 @@ public:
     void SkipToFrame(uint32_t target_frame_id);  // 跳转到指定帧
     void RequestKeyFrame();                       // 请求编码器生成关键帧
     void ClearPendingPackets();                   // 清空待发送队列
+
+    // 仿真结束前断开与 WebrtcSessionManager/Call 的关联，避免 teardown 时 UAF
+    void DetachFromSession();
 
     // Application 接口方法
     virtual void StartApplication() override;
@@ -141,6 +158,14 @@ private:
     // OSCC动态调速：基准带宽（避免累积效应）
     uint32_t m_base_gcc_bandwidth{0};       // 基准GCC带宽（不被缩放污染）
     double m_last_applied_mu{1.0};          // 上次应用的μ值
+
+    // Route B gain shaping
+    uint32_t m_last_gcc_for_shaping_bps{0};
+    uint32_t m_applied_target_bps{0};
+    uint32_t m_smoothed_target_bps{0};
+    Time m_gcc_collapse_cooldown_until_{Seconds(0)};
+    double m_last_mu_up{1.0};
+    double m_last_mu_down{1.0};
 
     // used in some heuristics to suppress transient zeros
     uint32_t m_zeroCount{0};

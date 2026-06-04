@@ -39,6 +39,9 @@ public:
         return m_framePlayoutManager;
     }
 
+    // 仿真结束前断开与 WebrtcSessionManager/Call 的关联，避免 teardown 时 UAF
+    void DetachFromSession();
+
 private:
     virtual void StartApplication() override;
     virtual void StopApplication() override;

@@ -134,6 +134,154 @@ void WebrtcSender::SetMuPassive(double new_mu) {
     NS_LOG_DEBUG("WebrtcSender: SetMuPassive mu=" << new_mu);
 }
 
+void WebrtcSender::ApplyGccGainShaping(uint32_t gcc_bw_bps, double mu_up, double mu_down,
+                                       double target_up_cap_ratio, double max_rise_ratio,
+                                       uint32_t max_rise_bps, uint32_t link_cap_bps,
+                                       bool under_util_probe, double under_util_probe_gap_frac,
+                                       double max_fall_ratio, uint32_t target_hold_floor_bps,
+                                       uint32_t gcc_collapse_floor_bps,
+                                       uint32_t gcc_collapse_cooldown_ms,
+                                       double target_ema_alpha) {
+    if (!m_call) {
+        return;
+    }
+    if (gcc_bw_bps == 0) {
+        if (m_last_gcc_for_shaping_bps > 0) {
+            gcc_bw_bps = m_last_gcc_for_shaping_bps;
+        } else {
+            return;
+        }
+    }
+
+    mu_up = std::max(0.90, std::min(1.15, mu_up));
+    mu_down = std::max(0.75, std::min(1.0, mu_down));
+    target_up_cap_ratio = std::max(1.0, std::min(1.15, target_up_cap_ratio));
+    under_util_probe_gap_frac = std::max(0.05, std::min(0.35, under_util_probe_gap_frac));
+    max_fall_ratio = std::max(0.02, std::min(0.15, max_fall_ratio));
+    target_hold_floor_bps = std::max<uint32_t>(80000, target_hold_floor_bps);
+    gcc_collapse_floor_bps = std::max<uint32_t>(50000, gcc_collapse_floor_bps);
+    gcc_collapse_cooldown_ms = std::max<uint32_t>(500, gcc_collapse_cooldown_ms);
+    target_ema_alpha = std::max(0.0, std::min(0.85, target_ema_alpha));
+    m_last_mu_up = mu_up;
+    m_last_mu_down = mu_down;
+    m_bandwidth_scale_factor = 0.5 * (mu_up + mu_down);
+
+    const uint32_t gcc_cap_target = static_cast<uint32_t>(
+        static_cast<double>(gcc_bw_bps) * target_up_cap_ratio);
+    uint32_t ceiling_target = gcc_cap_target;
+    if (link_cap_bps > 0) {
+        // Safe：不超过 gcc 与 trace 双 cap；Under-util：以 trace cap 为顶，逐步 probe 逼近
+        if (under_util_probe) {
+            ceiling_target = link_cap_bps;
+        } else {
+            ceiling_target = std::min(ceiling_target, link_cap_bps);
+        }
+    }
+
+    if (m_last_gcc_for_shaping_bps == 0) {
+        m_last_gcc_for_shaping_bps = gcc_bw_bps;
+        m_applied_target_bps = std::max(gcc_bw_bps, std::min(ceiling_target, gcc_cap_target));
+        SetTargetBitrate(m_applied_target_bps);
+        return;
+    }
+
+    const uint32_t prev_gcc = m_last_gcc_for_shaping_bps;
+    if (prev_gcc > gcc_collapse_floor_bps * 2 &&
+        gcc_bw_bps < static_cast<uint32_t>(prev_gcc * 0.35)) {
+        m_gcc_collapse_cooldown_until_ =
+            Simulator::Now() + MilliSeconds(gcc_collapse_cooldown_ms);
+    }
+    const bool in_cooldown = Simulator::Now() < m_gcc_collapse_cooldown_until_;
+    if (in_cooldown) {
+        under_util_probe = false;
+        max_rise_ratio *= 0.50;
+    }
+
+    int64_t delta =
+        static_cast<int64_t>(gcc_bw_bps) - static_cast<int64_t>(m_last_gcc_for_shaping_bps);
+    m_last_gcc_for_shaping_bps = gcc_bw_bps;
+
+    // GCC 瞬时塌缩（如 5M→36k）时不跟跌，避免 target/曲线掉到 0
+    const bool gcc_collapsed = (gcc_bw_bps < gcc_collapse_floor_bps);
+    if (gcc_collapsed && delta < 0) {
+        if (under_util_probe && link_cap_bps > 0) {
+            delta = 0;
+        } else {
+            const int64_t max_neg = -static_cast<int64_t>(
+                std::max<uint32_t>(max_rise_bps,
+                                   static_cast<uint32_t>(m_applied_target_bps * max_fall_ratio)));
+            const int64_t capped = static_cast<int64_t>(mu_down * static_cast<double>(delta));
+            delta = std::max(capped, max_neg);
+        }
+    }
+
+    int64_t new_target = static_cast<int64_t>(m_applied_target_bps);
+    if (delta > 0) {
+        const int64_t amplified =
+            static_cast<int64_t>(mu_up * static_cast<double>(delta));
+        const int64_t max_rise = std::max<int64_t>(
+            static_cast<int64_t>(max_rise_bps),
+            static_cast<int64_t>(m_applied_target_bps * max_rise_ratio));
+        new_target += std::min(amplified, max_rise);
+    } else if (delta < 0) {
+        const int64_t amplified =
+            static_cast<int64_t>(mu_down * static_cast<double>(delta));
+        const int64_t max_fall = std::max<int64_t>(
+            static_cast<int64_t>(max_rise_bps),
+            static_cast<int64_t>(m_applied_target_bps * max_fall_ratio));
+        new_target += std::max(amplified, -max_fall);
+    }
+
+    if (under_util_probe && link_cap_bps > 0 &&
+        static_cast<uint32_t>(new_target) < link_cap_bps) {
+        const int64_t gap = static_cast<int64_t>(link_cap_bps) - new_target;
+        const int64_t max_rise = std::max<int64_t>(
+            static_cast<int64_t>(max_rise_bps),
+            static_cast<int64_t>(m_applied_target_bps * max_rise_ratio));
+        const int64_t probe_step = std::min<int64_t>(
+            max_rise,
+            static_cast<int64_t>(static_cast<double>(gap) * under_util_probe_gap_frac));
+        if (probe_step > 0) {
+            new_target += probe_step;
+        }
+    }
+
+    new_target = std::min<int64_t>(new_target, static_cast<int64_t>(ceiling_target));
+
+    const uint32_t min_bps = 80000;
+    const uint32_t max_bps = 18000000;
+    if ((under_util_probe && link_cap_bps > 0) || gcc_collapsed) {
+        new_target = std::max<int64_t>(new_target,
+                                       static_cast<int64_t>(target_hold_floor_bps));
+    }
+    uint32_t target_bps = static_cast<uint32_t>(std::max<int64_t>(
+        min_bps, std::min<int64_t>(max_bps, new_target)));
+
+    if (target_ema_alpha > 0.0 && m_smoothed_target_bps > 0) {
+        target_bps = static_cast<uint32_t>(
+            target_ema_alpha * static_cast<double>(target_bps) +
+            (1.0 - target_ema_alpha) * static_cast<double>(m_smoothed_target_bps));
+    }
+    m_smoothed_target_bps = target_bps;
+
+    if (m_applied_target_bps > 0) {
+        const uint32_t diff = (target_bps > m_applied_target_bps)
+                                  ? (target_bps - m_applied_target_bps)
+                                  : (m_applied_target_bps - target_bps);
+        if (diff < m_apply_threshold_abs &&
+            diff < static_cast<uint32_t>(m_applied_target_bps * m_apply_threshold_ratio)) {
+            return;
+        }
+    }
+
+    m_applied_target_bps = target_bps;
+    SetTargetBitrate(target_bps);
+
+    NS_LOG_INFO("ApplyGccGainShaping: gcc=" << gcc_bw_bps << " delta=" << delta
+                << " mu_up=" << mu_up << " mu_down=" << mu_down
+                << " target=" << target_bps);
+}
+
 // OSCC集成：运行时动态更新μ值并立即应用到GCC
 // OSCC/HRCC 集成：运行时动态更新 μ，并触发一次带宽调整
 void WebrtcSender::UpdateMuDynamic(double new_mu) {
@@ -175,8 +323,11 @@ void WebrtcSender::UpdateMuDynamic(double new_mu) {
 }
 
 uint32_t WebrtcSender::GetScaledBandwidth(uint32_t original_bw) {
+    // Route B：曲线/统计用塑形后的 target，避免 gcc 塌缩时显示为 0
+    if (m_applied_target_bps > 0 && m_last_gcc_for_shaping_bps > 0) {
+        return m_applied_target_bps;
+    }
     double current_mu = GetCurrentBandwidthScaleFactor();
-    // uint32_t scaled_bw = static_cast<uint32_t>(original_bw);
     uint32_t scaled_bw = static_cast<uint32_t>(original_bw * current_mu);
 
     // simple transient zero protection: if GCC value is zero transiently keep last non-zero for a few rounds
@@ -597,10 +748,32 @@ void WebrtcSender::StartApplication(){
     Simulator::Schedule(Time(MilliSeconds(200)), &WebrtcSender::ApplyBandwidthScalingToController, this);
 }
 
+void WebrtcSender::DetachFromSession() {
+    m_running = false;
+    if (m_socket) {
+        m_socket->SetRecvCallback(MakeNullCallback<void, Ptr<Socket>>());
+        m_socket->Close();
+        m_socket = nullptr;
+    }
+    {
+        LockScope ls(&m_rtpLock);
+        m_rtpQ.clear();
+    }
+    {
+        LockScope ls(&m_rtcpLock);
+        m_rtcpQ.clear();
+    }
+    m_call = nullptr;
+    m_client = nullptr;
+    m_manager = nullptr;
+}
+
 void WebrtcSender::StopApplication(){
     std::cout << "[DEBUG] StopApplication called" << std::endl;
     m_running=false;
-    if (m_manager) m_manager->Stop();
+    if (m_manager) {
+        m_manager->Stop();
+    }
     if (m_socket) { m_socket->Close(); m_socket = nullptr; }
     {
         LockScope ls(&m_rtpLock); m_rtpQ.clear();

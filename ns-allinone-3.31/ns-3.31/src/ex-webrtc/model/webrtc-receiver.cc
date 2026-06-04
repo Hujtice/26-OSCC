@@ -77,6 +77,26 @@ bool WebrtcReceiver::SendRtcp(const uint8_t* packet, size_t length){
 void WebrtcReceiver::StartApplication(){
     m_running=true;
 }
+void WebrtcReceiver::DetachFromSession() {
+    m_running = false;
+    if (m_socket) {
+        m_socket->SetRecvCallback(MakeNullCallback<void, Ptr<Socket>>());
+        m_socket->Close();
+        m_socket = nullptr;
+    }
+    {
+        LockScope ls(&m_rtpLock);
+        m_rtpQ.clear();
+    }
+    {
+        LockScope ls(&m_rtcpLock);
+        m_rtcpQ.clear();
+    }
+    m_call = nullptr;
+    m_client = nullptr;
+    m_manager = nullptr;
+}
+
 void WebrtcReceiver::StopApplication(){
     m_running=false;
 }

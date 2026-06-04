@@ -21,6 +21,7 @@ FramePlayoutManager::FramePlayoutManager()
       skip_frame_pending_(false),
       skip_target_frame_id_(UINT32_MAX),
       recovery_frame_timeout_(MilliSeconds(500)),  // 默认500ms恢复帧超时
+      playout_grace_(MilliSeconds(45)),
       locked_recovery_frame_(UINT32_MAX) {
     NS_LOG_INFO("FramePlayoutManager created with default playout delay: "
                 << playout_delay_.GetMilliSeconds() << "ms");
@@ -43,6 +44,12 @@ void FramePlayoutManager::SetFPS(uint32_t fps) {
         fps_ = fps;
         NS_LOG_INFO("FramePlayoutManager: FPS set to " << fps);
         std::cout << "[FramePlayoutManager] FPS set to " << fps << std::endl;
+    }
+}
+
+void FramePlayoutManager::SetPlayoutGrace(Time grace) {
+    if (grace >= MilliSeconds(0)) {
+        playout_grace_ = grace;
     }
 }
 
@@ -340,7 +347,7 @@ void FramePlayoutManager::TryPlayNextFrame() {
 
         if (!frame.is_complete) {
             // 帧还没完成，检查是否超时
-            if (skip_frame_enabled_ && now >= frame.playout_deadline) {
+            if (skip_frame_enabled_ && now >= frame.playout_deadline + playout_grace_) {
                 // 超时了，触发跳帧
                 std::cout << "[FramePlayoutManager] Frame " << next_playout_frame_id_
                           << " incomplete at deadline! Triggering SKIP." << std::endl;
@@ -400,7 +407,8 @@ void FramePlayoutManager::PlayFrame(uint32_t frame_id) {
     frame.actual_playout_time = now;
 
     // 判断是否按时播放
-    frame.played_on_time = (frame.receive_complete_time <= frame.playout_deadline);
+    frame.played_on_time =
+        (frame.receive_complete_time <= frame.playout_deadline + playout_grace_);
     if (frame.played_on_time) {
         on_time_frames_++;
     } else if (skip_frame_enabled_ && !skip_frame_pending_) {
@@ -448,7 +456,7 @@ void FramePlayoutManager::ScheduleDeadlineCheck(uint32_t frame_id, Time deadline
     if (!skip_frame_enabled_) return;
 
     Time now = Simulator::Now();
-    Time delay = deadline - now;
+    Time delay = (deadline + playout_grace_) - now;
     if (delay.IsNegative()) delay = Seconds(0);
 
     // 只对未完成的帧调度
@@ -475,7 +483,8 @@ void FramePlayoutManager::CheckFrameDeadline(uint32_t frame_id) {
     Time now = Simulator::Now();
 
     // 检查是否超时（确保deadline有效，即非零）
-    if (frame.playout_deadline > Seconds(0) && now >= frame.playout_deadline) {
+    if (frame.playout_deadline > Seconds(0) &&
+        now >= frame.playout_deadline + playout_grace_) {
         // 超时，触发跳帧
         NS_LOG_INFO("FramePlayoutManager: Frame " << frame_id << " missed deadline!");
         std::cout << "[FramePlayoutManager] Frame " << frame_id

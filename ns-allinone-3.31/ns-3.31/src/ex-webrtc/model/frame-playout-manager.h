@@ -65,6 +65,9 @@ public:
     // 设置是否启用跳帧逻辑
     void SetSkipFrameEnabled(bool enabled);
     bool IsSkipFrameEnabled() const { return skip_frame_enabled_; }
+
+    // 播放截止时间宽限（避免高位速率下轻微迟到即跳帧）
+    void SetPlayoutGrace(Time grace);
     
     // 处理接收到的包
     void OnPacketReceived(const FramePacketInfo& info, uint32_t packet_size);
@@ -115,6 +118,7 @@ private:
 
     // 成员变量
     Time playout_delay_;                              // 播放延迟参数
+    Time playout_grace_;                              // deadline 后宽限再判定跳帧
     uint32_t fps_;                                    // 帧率
     Time first_frame_playout_time_;                   // 第一帧实际播放时间（截止时间）
     bool baseline_established_;                       // 第一帧基准是否已建立

@@ -84,7 +84,9 @@ void InstallWebrtcApplication(Ptr<Node> sender,
                               double loss_rate,
                               BandwidthChanger* bandwidth_changer,
                               FramePlayoutManager* frame_playout_manager,
-                              bool skip_frame_enabled) {
+                              bool skip_frame_enabled,
+                              std::vector<Ptr<WebrtcSender>>* send_apps_out,
+                              std::vector<Ptr<WebrtcReceiver>>* recv_apps_out) {
     std::cout << "\n[DEBUG] InstallWebrtcApplication called" << std::endl;
     std::cout << "  Bandwidth scale factor: " << bandwidth_scale_factor << std::endl;
     std::cout << "  Loss rate: " << loss_rate << std::endl;
@@ -208,6 +210,13 @@ void InstallWebrtcApplication(Ptr<Node> sender,
     recvApp->SetStartTime(start_app);
     recvApp->SetStopTime(stop_app + Seconds(1));
     
+    if (send_apps_out) {
+        send_apps_out->push_back(sendApp);
+    }
+    if (recv_apps_out) {
+        recv_apps_out->push_back(recvApp);
+    }
+
     std::cout << "[SUCCESS] WebRTC application installed successfully" << std::endl;
 }
 
@@ -230,7 +239,8 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
                      double mu_congestion_window_loss,
                      double mu_delay_rise_ms,
                      double group_loss_penalty_weight,
-                     const std::string& bandit_model_path) {
+                     const std::string& bandit_model_path,
+                     bool exit_process_when_done) {
     std::cout << "\n=== test_app_on_p2p started with Real Video Frame Analysis ===" << std::endl;
     std::cout << "Instance: " << instance << std::endl;
     std::cout << "Normalized application time: " << startapptime << "s to " << endapptime << "s" << std::endl;
@@ -346,6 +356,8 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
     
     std::string prefix = instance + "_" + trace_base_name + webrtc_log_com;
     std::vector<FrameAwareWebrtcTrace*> trace_vec;
+    std::vector<Ptr<WebrtcSender>> send_apps;
+    std::vector<Ptr<WebrtcReceiver>> recv_apps;
     
     // 创建管理器
     std::vector<std::unique_ptr<QoEIntegrationManager>> qoe_managers;
@@ -387,6 +399,31 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
         feedback_cfg.congestion_window_loss = mu_congestion_window_loss;
         feedback_cfg.delay_rise_ms = mu_delay_rise_ms;
         rl->SetMuFeedbackPolicy(feedback_cfg);
+        rl->SetGainShapingEnabled(use_mu_table || learner_mode);
+        MuGainPolicyConfig gain_cfg;
+        gain_cfg.rt_ref = 4.0;
+        gain_cfg.loss_safe = 0.04;
+        gain_cfg.k_up = 0.10;
+        gain_cfg.k_down = 0.18;
+        gain_cfg.mu_up_max = 1.08;
+        gain_cfg.mu_down_min = 0.82;
+        gain_cfg.target_up_cap_ratio = 1.06;
+        gain_cfg.max_rise_ratio_per_step = 0.05;
+        gain_cfg.max_fall_ratio_per_step = 0.05;
+        gain_cfg.target_hold_floor_bps = 200000.0;
+        gain_cfg.trace_cap_ratio = 1.06;
+        gain_cfg.under_util_cap_ratio = 1.06;
+        gain_cfg.under_util_max_rise_ratio = 0.05;
+        gain_cfg.under_util_probe_gap_frac = 0.08;
+        gain_cfg.probe_loss_max = 0.02;
+        gain_cfg.under_util_threshold = 0.40;
+        gain_cfg.gain_apply_interval_ms = 80.0;
+        gain_cfg.gcc_collapse_cooldown_ms = 3000.0;
+        gain_cfg.target_ema_alpha = 0.40;
+        gain_cfg.rt_slew_drop_frac = 0.30;
+        gain_cfg.rt_bw_applied_blend = 0.70;
+        gain_cfg.gcc_bw_floor_bps = 100000.0;
+        rl->SetMuGainPolicy(gain_cfg);
         rl->SetCurrentLossRate(initial_loss);
         rl_managers.push_back(std::move(rl));
     }
@@ -430,7 +467,7 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
             config.table_model_path = mu_table_model_path;
             config.bandit_model_path = bandit_model_path;
             config.table_persistent = true;
-            config.table_enforce_monotonic = false;
+            config.table_enforce_monotonic = true;
             config.table_update_enabled = learner_mode;
             
             std::unique_ptr<IMuLearner> learner;
@@ -476,15 +513,16 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
         if (i < static_cast<int>(oscc_controllers.size()) && oscc_controllers[i]) {
             qoe->SetOSCCController(oscc_controllers[i].get());
         }
+        qoe->SetGainShapingEnabled(use_mu_table || learner_mode);
         qoe_managers.push_back(std::move(qoe));
     }
 
     for (int i = 0; i < num; i++) {
         QoEIntegrationManager* qoe_ptr = qoe_managers[i].get();
-        rl_managers[i]->SetMuChangeCallback(
-            [qoe_ptr](double mu) {
+        rl_managers[i]->SetMuGainChangeCallback(
+            [qoe_ptr](const MuGainPair& gain, uint32_t gcc_bw_bps) {
                 if (qoe_ptr) {
-                    qoe_ptr->ApplyMuToSender(mu);
+                    qoe_ptr->ApplyMuGainToSender(gain, gcc_bw_bps, 0.0, 0.0);
                 }
             });
     }
@@ -517,7 +555,9 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
                 qoe_managers[i].get(), rl_managers[i].get(), 
                 trace_initial_mu, loss_rate, changer,
                 frame_playout_managers[i].get(),
-                skip_frame_enabled);
+                skip_frame_enabled,
+                &send_apps,
+                &recv_apps);
         
         sendPort++;
         recvPort++;
@@ -576,13 +616,37 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
         }
     }
     
+    if (!exit_process_when_done) {
+        std::cerr << "[progress] Detaching WebRTC apps before session shutdown..." << std::endl;
+        for (const auto& app : send_apps) {
+            if (app) {
+                app->DetachFromSession();
+            }
+        }
+        for (const auto& app : recv_apps) {
+            if (app) {
+                app->DetachFromSession();
+            }
+        }
+        std::cerr << "[progress] Shutting down WebRTC sessions..." << std::endl;
+        for (auto& sm : sesssion_manager) {
+            if (sm) {
+                sm->Shutdown();
+            }
+        }
+        sesssion_manager.clear();
+        std::cerr << "[progress] WebRTC sessions released" << std::endl;
+    }
+
     Simulator::Destroy();
     std::cout << "Simulator destroyed" << std::endl;
-    
+    std::cerr << "[progress] Simulator destroyed" << std::endl;
+
     if (time_controller) {
         delete time_controller;
         time_controller = nullptr;
     }
+    std::cerr << "[progress] TimeController deleted" << std::endl;
     
     {
         int64_t last_stamp = calculator->GetLastReceiptMillis();
@@ -608,6 +672,14 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
     
     uint32_t elapse = (get_os_millis() - last);
     std::cout << "run time millis: " << elapse << std::endl;
+    std::cerr << "[progress] test_app_on_p2p finished (wall " << elapse << " ms)" << std::endl;
+
+    if (exit_process_when_done) {
+        std::cerr << "[progress] Process exit (_exit) to skip libwebrtc/ns-3 teardown hang" << std::endl;
+        std::cout.flush();
+        std::cerr.flush();
+        _exit(0);
+    }
 }
 
 void run_single_trace_simulation(const std::string& trace_file, const std::string& instance, 
@@ -628,7 +700,8 @@ void run_single_trace_simulation(const std::string& trace_file, const std::strin
                                  double mu_congestion_window_loss,
                                  double mu_delay_rise_ms,
                                  double group_loss_penalty_weight,
-                                 const std::string& bandit_model_path) {
+                                 const std::string& bandit_model_path,
+                                 bool exit_process_when_done) {
     std::cout << "\n==========================================" << std::endl;
     std::cout << "Starting simulation for: " << trace_file << std::endl;
     std::cout << "Instance: " << instance << std::endl;
@@ -743,9 +816,11 @@ void run_single_trace_simulation(const std::string& trace_file, const std::strin
                    frame_terminal_weight, table_lookup_mode, loss_window_s,
                    burst_loss_window_s, mu_probe_boost_max, mu_congestion_burst_loss,
                    mu_congestion_window_loss, mu_delay_rise_ms,
-                   group_loss_penalty_weight, bandit_model_path);
+                   group_loss_penalty_weight, bandit_model_path,
+                   exit_process_when_done);
     
     std::cout << "Simulation completed successfully" << std::endl;
+    std::cerr << "[progress] Simulation completed successfully for instance: " << instance << std::endl;
     
     if (triggerloss) {
         triggerloss.reset();

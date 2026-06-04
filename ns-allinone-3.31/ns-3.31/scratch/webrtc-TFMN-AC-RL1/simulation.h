@@ -80,7 +80,9 @@ void InstallWebrtcApplication(
     double loss_rate = 0.01,
     BandwidthChanger* bandwidth_changer = nullptr,
     FramePlayoutManager* frame_playout_manager = nullptr,
-    bool skip_frame_enabled = false);
+    bool skip_frame_enabled = false,
+    std::vector<Ptr<WebrtcSender>>* send_apps_out = nullptr,
+    std::vector<Ptr<WebrtcReceiver>>* recv_apps_out = nullptr);
 
 // P2P网络仿真测试
 void test_app_on_p2p(
@@ -113,7 +115,8 @@ void test_app_on_p2p(
     double mu_congestion_window_loss = 0.025,
     double mu_delay_rise_ms = 15.0,
     double group_loss_penalty_weight = 0.5,
-    const std::string& bandit_model_path = "");
+    const std::string& bandit_model_path = "",
+    bool exit_process_when_done = true);
 
 // 运行单个trace仿真
 void run_single_trace_simulation(
@@ -142,7 +145,8 @@ void run_single_trace_simulation(
     double mu_congestion_window_loss = 0.025,
     double mu_delay_rise_ms = 15.0,
     double group_loss_penalty_weight = 0.5,
-    const std::string& bandit_model_path = "");
+    const std::string& bandit_model_path = "",
+    bool exit_process_when_done = true);
 
 } // namespace oscc
 

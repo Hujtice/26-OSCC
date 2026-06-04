@@ -13,7 +13,8 @@ constexpr uint32_t TableMuLearner::kSevereLossBin;
 NS_LOG_COMPONENT_DEFINE("MuLearner");
 
 namespace {
-double AggressiveMuFloor(uint32_t rt, uint32_t loss_bin);
+MuTableEntry InitialEntryForKey(const TableMuLearner::TableKey& key, const MuLearnerConfig& config);
+double ClipBias(double v, double lo, double hi);
 }
 
 // ============================================================================
@@ -31,13 +32,7 @@ TableMuLearner::TableMuLearner(const MuLearnerConfig& config)
     if (!matrix_seed_mode_) {
         EnsureGlobalGrid();
         for (auto& pair : table_) {
-            const TableKey& key = pair.first;
-            MuTableEntry& entry = pair.second;
-            if (key.second >= kSevereLossBin) {
-                entry.mu = ClipMu(1.0);
-            } else {
-                entry.mu = std::max(entry.mu, AggressiveMuFloor(key.first, key.second));
-            }
+            pair.second = InitialEntryForKey(pair.first, config_);
         }
         ProjectMonotonicTable();
         if (config_.table_persistent && !model_path_.empty()) {
@@ -48,9 +43,12 @@ TableMuLearner::TableMuLearner(const MuLearnerConfig& config)
         for (const auto& pair : table_) {
             max_rt_in_table_ = std::max(max_rt_in_table_, pair.first.first);
         }
+        if (config_.table_enforce_monotonic) {
+            ProjectMonotonicTable();
+        }
     }
 
-    std::cout << "=== TableMuLearner Initialized (Rt,loss)->mu lookup) ===" << std::endl;
+    std::cout << "=== TableMuLearner Initialized (Rt,loss)->gain bias) ===" << std::endl;
     std::cout << "  mu_range: [" << config_.mu_min << ", " << config_.mu_max << "]" << std::endl;
     std::cout << "  initial_mu (new cells): semantic by (Rt,loss_bin)" << std::endl;
     std::cout << "  loss bins: 0:[0,1%), 1:[1%,2%), ..., 9:[9%,10%), 10:[10,+inf)%" << std::endl;
@@ -95,19 +93,32 @@ double SemanticBinRepresentativeLoss(uint32_t loss_bin) {
     return 0.005 + 0.01 * static_cast<double>(loss_bin);
 }
 
-double AggressiveMuFloor(uint32_t rt, uint32_t loss_bin) {
+double ClipBias(double v, double lo, double hi) {
+    return std::max(lo, std::min(hi, v));
+}
+
+MuTableEntry InitialEntryForKey(const TableMuLearner::TableKey& key,
+                              const MuLearnerConfig& config) {
+    const double rt_den = std::max(1.0, config.rt_max);
+    const double rt_norm = std::min(static_cast<double>(key.first) / rt_den, 1.0);
+    const double urgency = 1.0 - rt_norm;
+    const uint32_t loss_bin = key.second;
+    MuTableEntry entry;
+
     if (loss_bin >= TableMuLearner::kSevereLossBin) {
-        return 1.0;
+        entry.mu_up_bias = -0.08;
+        entry.mu_down_bias = 0.0;
+        return entry;
     }
 
-    double floor = 1.0;
-    if (loss_bin <= 2) {
-        floor = std::max(floor, 1.05 + 0.01 * std::min<uint32_t>(rt, 5));
+    const double loss_sev = std::min(static_cast<double>(loss_bin) / 6.0, 1.0);
+    entry.mu_up_bias = ClipBias(0.06 * rt_norm - 0.05 * loss_sev, -0.1, 0.15);
+    entry.mu_down_bias = ClipBias(0.10 * urgency * (1.0 - loss_sev), 0.0, 0.25);
+    if (key.first <= 1 && loss_bin <= 2) {
+        entry.mu_down_bias = std::max(entry.mu_down_bias, 0.12);
+        entry.mu_up_bias = std::min(entry.mu_up_bias, 0.04);
     }
-    if (rt > 3 && loss_bin <= 5) {
-        floor = std::max(floor, 1.02 + 0.01 * std::min<uint32_t>(rt - 3, 6));
-    }
-    return floor;
+    return entry;
 }
 }
 
@@ -143,16 +154,17 @@ MuTableEntry& TableMuLearner::GetOrCreateEntry(const TableKey& key) {
         if (it != table_.end()) {
             return it->second;
         }
-        static MuTableEntry fallback_mu(1.0);
-        return fallback_mu;
+        static MuTableEntry fallback_entry;
+        return fallback_entry;
     }
 
-    double init_mu = InitialMuForKey(lookup_key);
-    it = table_.emplace(lookup_key, MuTableEntry(init_mu)).first;
+    const MuTableEntry init_entry = InitialEntryForKey(lookup_key, config_);
+    it = table_.emplace(lookup_key, init_entry).first;
     std::cout << "[TableMuLearner] New cell Rt=" << lookup_key.first
               << ", loss_bin=" << lookup_key.second
               << " (loss≈" << LossFromBin(lookup_key.second, config_.loss_bin_size) << ")"
-              << " -> mu=" << init_mu << std::endl;
+              << " -> up_bias=" << init_entry.mu_up_bias
+              << " down_bias=" << init_entry.mu_down_bias << std::endl;
     return it->second;
 }
 
@@ -167,50 +179,21 @@ double TableMuLearner::ClipMuStep(double mu_prev, double mu_new) const {
 }
 
 double TableMuLearner::InitialMuForKey(const TableKey& key) const {
-    const double rt_den = std::max(1.0, config_.rt_max);
-    const double rt_norm = std::min(static_cast<double>(key.first) / rt_den, 1.0);
-    const uint32_t loss_bin = key.second;
-
-    double mu = kDefaultCellMu;
-    // Map finer-grained loss bins to sensible initial mu values.
-    // loss_bin: 0..9 => 0%-9% (increasing severity), 10 => >=10% (force mu=1)
-    if (loss_bin >= 10) {
-        mu = 1.0; // severe loss -> fallback to conservative/default
-    } else if (loss_bin == 0) {
-        // Very low loss: be aggressive. Ensure mu >= 1.05 to promote probing
-        mu = 1.10 + 0.20 * (1.0 - rt_norm);
-        if (key.first == 0) mu = std::max(mu, 1.15);
-    } else if (loss_bin == 1) {
-        // Low loss (1-2%): still allow exploration, mu >= 1.0
-        mu = 1.08 + 0.15 * rt_norm;
-    } else if (loss_bin == 2) {
-        // Moderate-low loss (2-3%): allow some probing, mu >= 1.0
-        mu = 1.05 + 0.15 * rt_norm * (1.0 - 0.3);
-    } else if (loss_bin <= 5) {
-        // Moderate loss (3-6%): be more conservative but still >= 1.0 for Rt=0
-        mu = 0.95 + 0.20 * rt_norm * (1.0 - (static_cast<double>(loss_bin) - 3.0) / 3.0);
-        if (key.first == 0) mu = std::max(mu, 1.0);
-    } else {
-        // Higher loss but <10%: be conservative
-        mu = 0.85 + 0.10 * rt_norm;
-    }
-    mu = ClipMu(mu);
-    
-    mu = std::max(mu, AggressiveMuFloor(key.first, key.second));
-
-    return mu;
+    return InitialEntryForKey(key, config_).mu_up_bias;
 }
 
 MuAction TableMuLearner::Act(const MuState& state) {
     TableKey key = MakeKey(state);
     MuTableEntry& entry = GetOrCreateEntry(key);
-    last_mu_ = entry.mu;
+    const double mu_up = 1.0 + entry.mu_up_bias;
+    const double mu_down = std::max(0.45, 1.0 - entry.mu_down_bias);
+    last_mu_ = 0.5 * (mu_up + mu_down);
     last_key_ = key;
     has_last_key_ = true;
 
     NS_LOG_DEBUG("TableMuLearner::Act Rt=" << key.first << ", loss_bin=" << key.second
-                << " -> mu=" << entry.mu << " (visits=" << entry.visit_count << ")");
-    return MuAction(entry.mu, 0.0);
+                << " up_bias=" << entry.mu_up_bias << " down_bias=" << entry.mu_down_bias);
+    return MuAction(mu_up, mu_down, 0.0);
 }
 
 void TableMuLearner::Observe(const MuExperience& exp) {
@@ -233,23 +216,31 @@ void TableMuLearner::MaybeUpdate() {
         entry.baseline_reward = config_.baseline_decay * entry.baseline_reward
                               + (1.0 - config_.baseline_decay) * exp.reward;
         const double advantage = exp.reward - entry.baseline_reward;
-        const double mu_prev = entry.mu;
-        const double mu_candidate = mu_prev + config_.learning_rate * advantage;
-        entry.mu = ClipMuStep(mu_prev, mu_candidate);
+        const double up_prev = entry.mu_up_bias;
+        const double down_prev = entry.mu_down_bias;
+        double up_step = config_.learning_rate * advantage * 0.4;
+        double down_step = config_.learning_rate * advantage * 0.25;
+        if (exp.state.t_remain_norm < 0.65 && exp.state.EffectiveLoss() < 0.04) {
+            down_step += config_.learning_rate * advantage * 0.2;
+        }
+        entry.mu_up_bias = ClipBias(up_prev + up_step, -0.12, 0.18);
+        entry.mu_down_bias = ClipBias(down_prev + down_step, 0.0, 0.30);
         if (advantage < 0.0) {
-            entry.mu = std::min(entry.mu, exp.action.mu);
-            entry.mu = ClipMu(entry.mu);
+            entry.mu_up_bias = std::min(entry.mu_up_bias, up_prev);
+            if (exp.state.EffectiveLoss() >= 0.04) {
+                entry.mu_down_bias = std::min(entry.mu_down_bias, down_prev);
+            }
         }
         entry.last_reward = exp.reward;
         entry.visit_count++;
-        last_mu_ = entry.mu;
+        last_mu_ = 1.0 + entry.mu_up_bias;
         last_key_ = key;
         has_last_key_ = true;
         update_count_++;
     }
     pending_experiences_.clear();
 
-    if (config_.table_enforce_monotonic && !matrix_seed_mode_) {
+    if (config_.table_enforce_monotonic) {
         ProjectMonotonicTable();
     }
     TouchModelFile();
@@ -346,13 +337,14 @@ bool TableMuLearner::LoadTableCsv(const std::string& filename) {
                 const uint32_t rt = static_cast<uint32_t>(std::stoul(cols[0]));
                 const size_t value_count = std::min(cols.size() - 1, matrix_loss_bins.size());
                 for (size_t i = 0; i < value_count; ++i) {
-                    const double mu = ClipMu(std::stod(cols[i + 1]));
+                    const double legacy_mu = std::stod(cols[i + 1]);
                     const TableKey key(rt, matrix_loss_bins[i]);
-                    MuTableEntry& entry = table_[key];
-                    entry.mu = mu;
+                    MuTableEntry entry = InitialEntryForKey(key, config_);
+                    entry.mu_up_bias = ClipBias(legacy_mu - 1.0, -0.12, 0.18);
                     entry.baseline_reward = 0.0;
                     entry.last_reward = 0.0;
                     entry.visit_count = 0;
+                    table_[key] = entry;
                 }
             } else {
                 if (cols.size() < 7) {
@@ -364,18 +356,26 @@ bool TableMuLearner::LoadTableCsv(const std::string& filename) {
                     loss_bin = kSevereLossBin;
                 }
                 TableKey key(rt, loss_bin);
-                MuTableEntry entry;
-                entry.mu = ClipMu(std::stod(cols[3]));
-                entry.baseline_reward = std::stod(cols[4]);
-                entry.last_reward = std::stod(cols[5]);
-                entry.visit_count = static_cast<uint32_t>(std::stoul(cols[6]));
+                MuTableEntry entry = InitialEntryForKey(key, config_);
+                const double legacy_mu = std::stod(cols[3]);
+                entry.mu_up_bias = ClipBias(legacy_mu - 1.0, -0.12, 0.18);
+                if (cols.size() >= 8) {
+                    entry.mu_down_bias = ClipBias(std::stod(cols[4]), 0.0, 0.30);
+                    entry.baseline_reward = std::stod(cols[5]);
+                    entry.last_reward = std::stod(cols[6]);
+                    entry.visit_count = static_cast<uint32_t>(std::stoul(cols[7]));
+                } else {
+                    entry.baseline_reward = std::stod(cols[4]);
+                    entry.last_reward = std::stod(cols[5]);
+                    entry.visit_count = static_cast<uint32_t>(std::stoul(cols[6]));
+                }
 
                 auto it = table_.find(key);
                 if (it == table_.end()) {
                     table_[key] = entry;
                 } else {
-                    // 同一语义格子合并时保守处理：mu 取更小值，访问数累加
-                    it->second.mu = std::min(it->second.mu, entry.mu);
+                    it->second.mu_up_bias = std::min(it->second.mu_up_bias, entry.mu_up_bias);
+                    it->second.mu_down_bias = std::max(it->second.mu_down_bias, entry.mu_down_bias);
                     it->second.last_reward = entry.last_reward;
                     it->second.baseline_reward = (it->second.baseline_reward + entry.baseline_reward) * 0.5;
                     it->second.visit_count += entry.visit_count;
@@ -393,6 +393,12 @@ bool TableMuLearner::LoadTableCsv(const std::string& filename) {
     std::cout << "[TableMuLearner] Loaded model from " << filename
               << " with " << table_.size() << " cells"
               << (matrix_seed_mode_ ? " (matrix seed)" : "") << std::endl;
+    if (config_.table_enforce_monotonic && !table_.empty()) {
+        ProjectMonotonicTable();
+        if (config_.table_persistent && !model_path_.empty()) {
+            SaveTableCsv(model_path_);
+        }
+    }
     return !table_.empty();
 }
 
@@ -403,7 +409,7 @@ bool TableMuLearner::SaveTableMatrixCsv(const std::string& filename) const {
         return false;
     }
 
-    file << "# Rt-loss -> mu lookup matrix (persistent)" << std::endl;
+    file << "# Rt-loss -> mu_up bias matrix (legacy col = 1+up_bias)" << std::endl;
     file << "# loss_bin: 0:[0,1%), 1:[1%,2%), ..., 10:[10%,11%), 11:[11%,20%]" << std::endl;
     file << "Rt,0%,1%,2%,3%,4%,5%,6%,7%,8%,9%,10%,11%~20%" << std::endl;
 
@@ -413,8 +419,9 @@ bool TableMuLearner::SaveTableMatrixCsv(const std::string& filename) const {
         for (uint32_t loss_bin = 0; loss_bin <= kSevereLossBin; ++loss_bin) {
             const TableKey key(rt, loss_bin);
             auto it = table_.find(key);
-            const double mu = (it != table_.end()) ? it->second.mu : 1.0;
-            file << "," << mu;
+            const double legacy_mu =
+                (it != table_.end()) ? (1.0 + it->second.mu_up_bias) : 1.0;
+            file << "," << legacy_mu;
         }
         file << std::endl;
     }
@@ -436,11 +443,11 @@ bool TableMuLearner::SaveTableCsv(const std::string& filename) const {
         return false;
     }
 
-    file << "# Mu lookup table: (Rt, loss_bin) -> mu" << std::endl;
-    file << "# Smaller Rt and smaller loss should map to larger mu" << std::endl;
-    file << "# This file is persistent and can be reloaded in the next run" << std::endl;
-    file << "# loss_bin semantics: 0:[0,1%), 1:[1%,2%), ..., 10:[10%,11%), 11:[11%,20%]" << std::endl;
-    file << "Rt,loss_bin,loss_approx,mu,baseline_reward,last_reward,visit_count" << std::endl;
+    file << "# Mu gain bias table: (Rt, loss_bin) -> up/down bias" << std::endl;
+    file << "# Rt up -> larger up_bias; Rt down -> larger down_bias; loss up -> smaller up_bias"
+         << std::endl;
+    file << "Rt,loss_bin,loss_approx,mu_up_bias,mu_down_bias,baseline_reward,last_reward,visit_count"
+         << std::endl;
 
     for (const auto& pair : table_) {
         const TableKey& key = pair.first;
@@ -448,7 +455,8 @@ bool TableMuLearner::SaveTableCsv(const std::string& filename) const {
         file << key.first << ","
              << key.second << ","
              << LossFromBin(key.second, config_.loss_bin_size) << ","
-             << entry.mu << ","
+             << entry.mu_up_bias << ","
+             << entry.mu_down_bias << ","
              << entry.baseline_reward << ","
              << entry.last_reward << ","
              << entry.visit_count << std::endl;
@@ -477,20 +485,14 @@ void TableMuLearner::ApplyLossLevelCaps() {
     for (auto& pair : table_) {
         const uint32_t loss_bin = pair.first.second;
         MuTableEntry& entry = pair.second;
-
-        double cap = config_.mu_max;
-        // Set caps depending on loss severity (finer-grained bins)
         if (loss_bin >= kSevereLossBin) {
-            cap = std::min(cap, 1.00);
+            entry.mu_up_bias = std::min(entry.mu_up_bias, -0.02);
         } else if (loss_bin >= 6) {
-            cap = std::min(cap, 0.95);
-        } else if (loss_bin >= 3) {
-            cap = std::min(cap, 1.05);
-        } else if (loss_bin == 1 || loss_bin == 2) {
-            cap = std::min(cap, 1.25);
+            entry.mu_up_bias = std::min(entry.mu_up_bias, 0.04);
+        } else if (loss_bin <= 2) {
+            entry.mu_up_bias = ClipBias(entry.mu_up_bias, -0.05, 0.18);
         }
-
-        entry.mu = ClipMu(std::min(entry.mu, cap));
+        entry.mu_down_bias = ClipBias(entry.mu_down_bias, 0.0, 0.30);
     }
 }
 
@@ -507,8 +509,6 @@ void TableMuLearner::ProjectMonotonicTable() {
 
     std::vector<uint32_t> rts;
     std::vector<uint32_t> loss_bins;
-    rts.reserve(table_.size());
-    loss_bins.reserve(table_.size());
     for (const auto& pair : table_) {
         rts.push_back(pair.first.first);
         loss_bins.push_back(pair.first.second);
@@ -520,20 +520,29 @@ void TableMuLearner::ProjectMonotonicTable() {
 
     for (int iter = 0; iter < 4; ++iter) {
         for (const auto& loss_bin : loss_bins) {
-            double prev_mu = config_.mu_max;
+            double prev_up = -0.12;
             for (const auto& rt : rts) {
                 MuTableEntry& entry = GetOrCreateEntry(TableKey(rt, loss_bin));
-                entry.mu = ClipMu(std::min(entry.mu, prev_mu));
-                prev_mu = entry.mu;
+                entry.mu_up_bias = std::max(entry.mu_up_bias, prev_up);
+                prev_up = entry.mu_up_bias;
+            }
+        }
+
+        for (const auto& loss_bin : loss_bins) {
+            double prev_down = 0.0;
+            for (auto rit = rts.rbegin(); rit != rts.rend(); ++rit) {
+                MuTableEntry& entry = GetOrCreateEntry(TableKey(*rit, loss_bin));
+                entry.mu_down_bias = std::max(entry.mu_down_bias, prev_down);
+                prev_down = entry.mu_down_bias;
             }
         }
 
         for (const auto& rt : rts) {
-            double prev_mu = config_.mu_max;
-            for (const auto& loss_bin : loss_bins) {
-                MuTableEntry& entry = GetOrCreateEntry(TableKey(rt, loss_bin));
-                entry.mu = ClipMu(std::min(entry.mu, prev_mu));
-                prev_mu = entry.mu;
+            double prev_up = 0.18;
+            for (auto lit = loss_bins.rbegin(); lit != loss_bins.rend(); ++lit) {
+                MuTableEntry& entry = GetOrCreateEntry(TableKey(rt, *lit));
+                entry.mu_up_bias = std::min(entry.mu_up_bias, prev_up);
+                prev_up = entry.mu_up_bias;
             }
         }
     }

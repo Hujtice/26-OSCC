@@ -2,6 +2,7 @@
 #define RL_STATE_MANAGER_H
 
 #include "common_types.h"
+#include "mu_gain.h"
 #include "mu_learner.h"
 #include "oscc_controller.h"
 #include <fstream>
@@ -87,6 +88,8 @@ public:
     double GetLearnerMu(uint32_t Rt, double loss_rate,
                         double gcc_bw_bps = 0.0, double link_trace_bw_bps = 0.0);
     double GetLearnerMu(uint32_t Rt, const MuFeedbackContext& feedback);
+    MuGainPair ComputeMuGain(uint32_t Rt, const MuFeedbackContext& feedback);
+    const MuGainPair& GetCurrentMuGain() const { return current_gain_; }
     std::string GetLearnerStatus() const;
     // 配置：帧终局奖励权重（可在运行前调整）
     void SetFrameTerminalWeight(double w) { frame_terminal_weight_ = w; }
@@ -96,9 +99,16 @@ public:
 
     void SetMuFeedbackPolicy(const MuFeedbackPolicyConfig& config);
     const MuFeedbackPolicyConfig& GetMuFeedbackPolicy() const { return mu_feedback_policy_; }
+    void SetMuGainPolicy(const MuGainPolicyConfig& config);
+    const MuGainPolicyConfig& GetMuGainPolicy() const { return mu_gain_policy_; }
+    void SetGainShapingEnabled(bool enabled) { gain_shaping_enabled_ = enabled; }
+    bool IsGainShapingEnabled() const { return gain_shaping_enabled_; }
 
-    // Route A：每包更新决策上下文；Rt 组边界统一决策 μ
-    void SetDecisionContext(const MuFeedbackContext& feedback, uint32_t Rt, double t_remain_s);
+    // Route B：每包更新决策上下文；Rt 组边界更新表偏置
+    void SetDecisionContext(const MuFeedbackContext& feedback, uint32_t Rt,
+                            double t_remain_s, double frame_budget_s = 0.0);
+    using MuGainChangeCallback = std::function<void(const MuGainPair&, uint32_t gcc_bw_bps)>;
+    void SetMuGainChangeCallback(MuGainChangeCallback cb);
     using MuChangeCallback = std::function<void(double)>;
     void SetMuChangeCallback(MuChangeCallback cb);
     
@@ -126,11 +136,16 @@ private:
     double ComputeRtGroupAvgReward(const RtGroup& group) const;
     void SubmitRtGroupExperience(const RtGroup& group, double avg_reward);
     void DecideMuAtRtGroupEnd();
-    double ApplyFeedbackPolicy(double mu, uint32_t Rt, double loss_for_lookup,
-                               const MuFeedbackContext& feedback) const;
-    double ApplyMuSlewRate(double target_mu);
+    void LookupTableBias(uint32_t Rt, const MuFeedbackContext& feedback,
+                         double& up_bias, double& down_bias) const;
+    MuGainPair ApplyGainSlewRate(const MuGainPair& target);
 
     double current_mu_;
+    MuGainPair current_gain_;
+    MuGainPair last_applied_gain_;
+    MuGainPolicyConfig mu_gain_policy_;
+    bool gain_shaping_enabled_;
+    MuGainChangeCallback mu_gain_change_callback_;
     double max_loss_rate_;
     double current_loss_rate_;
     double frame_terminal_weight_;

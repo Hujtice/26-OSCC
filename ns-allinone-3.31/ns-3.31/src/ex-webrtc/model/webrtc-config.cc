@@ -36,6 +36,22 @@ WebrtcSessionManager::WebrtcSessionManager(webrtc::TimeController *controller,
     call_client_config_.transport.cc_factory=
     new webrtc::GoogCcNetworkControllerFactory(std::move(config));
 }
+void WebrtcSessionManager::Shutdown() {
+    if (m_running) {
+        Stop();
+    }
+    // 必须先销毁 VideoStreamPair2（内部 DestroyVideoSendStream），再 delete CallClient。
+    video_streams_.clear();
+    if (sender_client_) {
+        delete sender_client_;
+        sender_client_ = nullptr;
+    }
+    if (receiver_client_) {
+        delete receiver_client_;
+        receiver_client_ = nullptr;
+    }
+}
+
 WebrtcSessionManager::~WebrtcSessionManager(){
     webrtc::NetworkControllerFactoryInterface *cc_factory
     =call_client_config_.transport.cc_factory;
@@ -43,18 +59,7 @@ WebrtcSessionManager::~WebrtcSessionManager(){
         call_client_config_.transport.cc_factory=nullptr;
         delete cc_factory;
     }
-    if(m_running){
-        Stop();
-    }
-    if(sender_client_){
-        delete sender_client_;
-        sender_client_=nullptr;
-    }
-    if(receiver_client_){
-        delete receiver_client_;
-        receiver_client_=nullptr;
-    }
-   video_streams_.clear();
+    Shutdown();
 }
 void WebrtcSessionManager::CreateClients(){
     sender_client_=new webrtc::test::CallClient(time_controller_,nullptr,call_client_config_);

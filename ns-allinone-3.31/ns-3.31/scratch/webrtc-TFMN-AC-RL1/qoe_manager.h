@@ -23,9 +23,6 @@ namespace oscc {
 
 using namespace ns3;
 
-// ============================================================================
-// QoEIntegrationManager - QoE集成管理器
-// ============================================================================
 class QoEIntegrationManager {
 public:
     struct BandwidthRecord {
@@ -34,65 +31,66 @@ public:
         double gcc_bandwidth;
         double scaled_bandwidth;
         double mu_value;
-        
-        BandwidthRecord(Time ts, double trace_bw, double gcc_bw, double scaled_bw, double mu)
-            : timestamp(ts), trace_bandwidth(trace_bw), gcc_bandwidth(gcc_bw), 
-              scaled_bandwidth(scaled_bw), mu_value(mu) {}
+        double mu_up;
+        double mu_down;
+
+        BandwidthRecord(Time ts, double trace_bw, double gcc_bw, double scaled_bw,
+                        double mu, double up = 1.0, double down = 1.0)
+            : timestamp(ts), trace_bandwidth(trace_bw), gcc_bandwidth(gcc_bw),
+              scaled_bandwidth(scaled_bw), mu_value(mu), mu_up(up), mu_down(down) {}
     };
 
     QoEIntegrationManager();
 
-    // 设置各个组件
     void SetOSCCController(OSCCController* controller);
     OSCCController* GetOSCCController() { return oscc_controller_; }
     void SetRLStateManager(RLStateManager* manager);
     void SetBandwidthChanger(BandwidthChanger* changer);
     void SetWebrtcSender(Ptr<WebrtcSender> sender);
-    
-    // MuLearner集成
+
     void SetMuLearner(IMuLearner* learner, bool use_learner = true);
     IMuLearner* GetMuLearner() { return mu_learner_; }
     bool IsLearnerEnabled() const { return use_learner_ && mu_learner_ != nullptr; }
     void SetUseLearner(bool use) { use_learner_ = use && (mu_learner_ != nullptr); }
-    
-    // 回调处理
+
     void OnPacketReceived(const FramePacketInfo& info, const FrameStatistics& frame_stats);
     void OnFrameComplete(const FrameStatistics& stats);
-    
-    // RTCP / RTP 收包反馈（用于 GCC 滑动窗口丢包率）
+
     void OnRtpSeqReceived(uint32_t seq);
     void OnPacketLost(uint32_t seq_num);
     void OnTransportFeedback(const std::vector<bool>& packet_received);
     void SimulateLossFromTrace();
-    
-    // 带宽历史管理
+
     void AddBandwidthRecord(Time timestamp, double trace_bw, double gcc_bw, double scaled_bw, double mu);
     const std::deque<BandwidthRecord>& GetBandwidthHistory() const { return bandwidth_history_; }
     double GetNearestGccBandwidth(Time timestamp) const;
     double GetSmoothedGccBandwidth(Time timestamp, int window_size = 5) const;
-    
-    // 跳帧回调
+
     void SetSkipFrameCallback(std::function<void(uint32_t)> callback);
-    
-    // 兼容性接口
     void SetVideoTraceManager(void* unused) {}
     void SetFrameAwareWebrtcTrace(void* unused) {}
-    
-    // 输出带宽历史到文件
+
     void OutputBandwidthHistory(const std::string& filename) const;
-    // 输出帧级 QoE 到文件（兼容 OSCC 输出）
     void OutputFrameQoE(const std::string& filename) const;
 
+    void ApplyMuGainToSender(const MuGainPair& gain, uint32_t gcc_bw_bps,
+                             double trace_bw_bps, double bw_util,
+                             double t_remain_s = -1.0, double frame_budget_s = -1.0,
+                             uint32_t frame_bytes_remaining = 0);
     void ApplyMuToSender(double mu);
 
     bool UseGccLossProbe() const;
+    void SetGainShapingEnabled(bool enabled) { gain_shaping_enabled_ = enabled; }
 
 private:
     MuFeedbackContext BuildMuFeedbackContext(Time now, double gcc_bw, double delay_ms) const;
     double ComputeGccTrend() const;
+    double ComputeGccPeakRatio(double current_gcc_bps, Time now) const;
     void UpdateDelayEma(double delay_ms);
     void ResolveLossForMuLookup(double& window_loss, double& burst_loss) const;
-    void MaybeRefreshMu(Time now, double gcc_bw, uint32_t Rt);
+    void ApplyPerPacketGainShaping(Time now, double gcc_bw, uint32_t Rt, double bw_util,
+                                   double t_remain_s, double frame_budget_s, double delay_ms,
+                                   double link_trace_bw, uint32_t frame_bytes_remaining);
 
 private:
     struct FrameQoEDetail {
@@ -111,25 +109,24 @@ private:
         Time timestamp;
     };
 
-private:
     OSCCController* oscc_controller_;
     RLStateManager* rl_manager_;
     BandwidthChanger* bw_changer_;
     Ptr<WebrtcSender> webrtc_sender_;
     std::deque<BandwidthRecord> bandwidth_history_;
     std::function<void(uint32_t)> skip_callback_;
-    
-    // MuLearner
+
     IMuLearner* mu_learner_;
     bool use_learner_;
-    // EMA 平滑的接收速率（bps）及平滑因子（alpha）
+    bool gain_shaping_enabled_;
     double ema_recv_rate_bps_ = 0.0;
-    double ema_alpha_ = 0.2; // 默认平滑系数，越大响应越快，越小越平滑
+    double ema_alpha_ = 0.2;
     double ema_delay_ms_ = 0.0;
     double delay_ema_alpha_ = 0.15;
-    uint32_t rtp_expect_seq_ = 1;  // 与 WebrtcTrace 序号空洞统计一致
+    uint32_t rtp_expect_seq_ = 1;
     uint32_t last_rt_for_mu_ = 1;
-    bool refreshing_mu_ = false;
+    MuGainPair last_applied_gain_;
+    Time last_gain_apply_time_ = Seconds(0);
 };
 
 } // namespace oscc

@@ -13,7 +13,7 @@ namespace oscc {
 NS_LOG_COMPONENT_DEFINE("RLStateManager");
 
 namespace {
-constexpr double kMuApplyMinDelta = 0.02;
+constexpr double kMuApplyMinDelta = 0.01;
 constexpr double kMuApplySafetyLoss = 0.08;
 constexpr double kMuClampMin = 0.85;
 constexpr double kMuClampMax = 1.1;
@@ -24,7 +24,8 @@ double ClipMuOutput(double mu) {
 }  // namespace
 
 RLStateManager::RLStateManager() 
-    : current_mu_(1.0), max_loss_rate_(0.05), 
+    : current_mu_(1.0), current_gain_(1.0, 1.0), last_applied_gain_(1.0, 1.0),
+      gain_shaping_enabled_(true), max_loss_rate_(0.05), 
       current_loss_rate_(0.01), last_packet_Rt_(1), current_rtt_(MilliSeconds(30)),
     current_delay_(20.0), oscc_controller_(nullptr), oscc_enabled_(false),
     mu_learner_(nullptr), learner_enabled_(false), learner_update_enabled_(false),
@@ -76,42 +77,83 @@ void RLStateManager::SetMuFeedbackPolicy(const MuFeedbackPolicyConfig& config) {
     std::cout << "  gcc_drop_ratio: " << mu_feedback_policy_.gcc_drop_ratio << std::endl;
     std::cout << "  gcc_rise_cap_for_probe: " << mu_feedback_policy_.gcc_rise_cap_for_probe << std::endl;
     std::cout << "  recovery_mu_floor: " << mu_feedback_policy_.recovery_mu_floor << std::endl;
+    std::cout << "  under_util_threshold: " << mu_feedback_policy_.under_util_threshold << std::endl;
     std::cout << "  mu_slew up/down: " << mu_feedback_policy_.mu_slew_max_up << "/"
               << mu_feedback_policy_.mu_slew_max_down << std::endl;
     std::cout << "=============================================================" << std::endl;
 }
 
-double RLStateManager::ApplyMuSlewRate(double target_mu) {
-    const MuFeedbackPolicyConfig& p = mu_feedback_policy_;
-    if (target_mu > last_feedback_mu_) {
-        target_mu = std::min(target_mu, last_feedback_mu_ + p.mu_slew_max_up);
-    } else if (target_mu < last_feedback_mu_) {
-        target_mu = std::max(target_mu, last_feedback_mu_ - p.mu_slew_max_down);
-    }
-    last_feedback_mu_ = target_mu;
-    return target_mu;
+void RLStateManager::SetMuGainPolicy(const MuGainPolicyConfig& config) {
+    mu_gain_policy_ = config;
+    std::cout << "=== RLStateManager MuGainPolicy (Route B) ===" << std::endl;
+    std::cout << "  rt_ref=" << mu_gain_policy_.rt_ref
+              << " loss_safe=" << mu_gain_policy_.loss_safe
+              << " k_up=" << mu_gain_policy_.k_up
+              << " k_down=" << mu_gain_policy_.k_down << std::endl;
 }
 
-double RLStateManager::ApplyFeedbackPolicy(double mu, uint32_t Rt, double loss_for_lookup,
-                                           const MuFeedbackContext& feedback) const {
-    (void)Rt;
-    const double eff_loss = loss_for_lookup;
-    const double gcc_mbps = feedback.gcc_bw_bps / 1e6;
+MuGainPair RLStateManager::ApplyGainSlewRate(const MuGainPair& target) {
+    MuGainPair out = target;
+    const double slew = mu_gain_policy_.gain_slew_max;
+    if (out.mu_up > last_applied_gain_.mu_up) {
+        out.mu_up = std::min(out.mu_up, last_applied_gain_.mu_up + slew);
+    } else if (out.mu_up < last_applied_gain_.mu_up) {
+        out.mu_up = std::max(out.mu_up, last_applied_gain_.mu_up - slew);
+    }
+    if (out.mu_down > last_applied_gain_.mu_down) {
+        out.mu_down = std::min(out.mu_down, last_applied_gain_.mu_down + slew);
+    } else if (out.mu_down < last_applied_gain_.mu_down) {
+        out.mu_down = std::max(out.mu_down, last_applied_gain_.mu_down - slew);
+    }
+    last_applied_gain_ = out;
+    return out;
+}
 
-    // Route A 安全兜底：仅严重拥塞时 cap μ，不做 probe / recovery 规则
-    if (eff_loss >= 0.15 || feedback.burst_loss >= 0.15) {
-        return std::min(mu, 0.85);
+void RLStateManager::LookupTableBias(uint32_t Rt, const MuFeedbackContext& feedback,
+                                     double& up_bias, double& down_bias) const {
+    up_bias = 0.0;
+    down_bias = 0.0;
+    if (!learner_enabled_ || !mu_learner_) {
+        return;
     }
-    if (eff_loss >= 0.10 || feedback.burst_loss >= 0.10) {
-        return std::min(mu, 0.88);
+    auto* table_learner = dynamic_cast<TableMuLearner*>(mu_learner_);
+    if (!table_learner) {
+        return;
     }
-    if (eff_loss >= 0.08 || feedback.burst_loss >= 0.08) {
-        return std::min(mu, 0.90);
+    MuState state = BuildMuState(Rt, feedback);
+    const TableMuLearner::TableKey key = table_learner->MakeKey(state);
+    const auto& table = table_learner->GetTable();
+    auto it = table.find(key);
+    if (it != table.end()) {
+        up_bias = it->second.mu_up_bias;
+        down_bias = it->second.mu_down_bias;
     }
-    if (gcc_mbps > 2.5 && feedback.delay_ms >= 30.0) {
-        return std::min(mu, 0.88);
+}
+
+MuGainPair RLStateManager::ComputeMuGain(uint32_t Rt, const MuFeedbackContext& feedback) {
+    if (!gain_shaping_enabled_) {
+        current_gain_ = MuGainPair(1.0, 1.0);
+        current_mu_ = 1.0;
+        return current_gain_;
     }
-    return mu;
+
+    MuGainPair gain = ComputeAnalyticMuGain(Rt, feedback, last_t_remain_norm_, mu_gain_policy_);
+
+    double up_bias = 0.0;
+    double down_bias = 0.0;
+    LookupTableBias(Rt, feedback, up_bias, down_bias);
+    gain = MergeTableBias(gain, up_bias, down_bias, mu_gain_policy_);
+    gain = ApplyNetworkSafetyCap(gain, feedback, mu_feedback_policy_);
+    gain = ApplyGainSlewRate(gain);
+
+    current_gain_ = gain;
+    current_mu_ = gain.EffectiveMu();
+    last_feedback_mu_ = current_mu_;
+
+    NS_LOG_DEBUG("ComputeMuGain: Rt=" << Rt << " loss=" << feedback.EffectiveLoss()
+                << " t_rem_norm=" << last_t_remain_norm_
+                << " mu_up=" << gain.mu_up << " mu_down=" << gain.mu_down);
+    return current_gain_;
 }
 
 MuState RLStateManager::BuildMuState(uint32_t Rt, const MuFeedbackContext& feedback) const {
@@ -153,7 +195,7 @@ void RLStateManager::SubmitRtGroupExperience(const RtGroup& group, double avg_re
         return;
     }
     MuState state = BuildMuStateForRtGroup(group.Rt_value, group.max_loss_rate, group.mu_used);
-    MuAction action(group.mu_used);
+    MuAction action(current_gain_, 0.0);
     MuExperience exp(state, action, avg_reward, group.frame_id, group.Rt_value);
 
     mu_learner_->Observe(exp);
@@ -174,30 +216,35 @@ void RLStateManager::SubmitRtGroupExperience(const RtGroup& group, double avg_re
 }
 
 void RLStateManager::SetDecisionContext(const MuFeedbackContext& feedback, uint32_t Rt,
-                                        double t_remain_s) {
+                                        double t_remain_s, double frame_budget_s) {
     last_decision_context_ = feedback;
     const double rtt_s = std::max(current_rtt_.GetSeconds(), 0.001);
-    const double budget_s = std::max(static_cast<double>(Rt) * rtt_s, rtt_s);
-    last_t_remain_norm_ = (budget_s > 0.0) ? std::min(t_remain_s / budget_s, 2.0) : 1.0;
+    const double budget_s = (frame_budget_s > rtt_s) ? frame_budget_s : std::max(rtt_s * 2.0, 0.04);
+    last_t_remain_norm_ = (budget_s > 0.0) ? std::min(t_remain_s / budget_s, 1.5) : 1.0;
+    (void)Rt;
 }
 
 void RLStateManager::SetMuChangeCallback(MuChangeCallback cb) {
     mu_change_callback_ = std::move(cb);
 }
 
+void RLStateManager::SetMuGainChangeCallback(MuGainChangeCallback cb) {
+    mu_gain_change_callback_ = std::move(cb);
+}
+
 void RLStateManager::DecideMuAtRtGroupEnd() {
-    if (!learner_enabled_ || !mu_learner_) {
+    if (!gain_shaping_enabled_) {
         return;
     }
     const uint32_t Rt = current_rt_group_.Rt_value;
-    const double mu_prev = current_mu_;
-    const double new_mu = GetLearnerMu(Rt, last_decision_context_);
-    const double eff_loss = last_decision_context_.EffectiveLoss();
-    const bool safety_trigger = eff_loss >= kMuApplySafetyLoss;
-    const bool significant_change = std::abs(new_mu - mu_prev) >= kMuApplyMinDelta;
-    if (mu_change_callback_ && std::abs(new_mu - mu_prev) > 0.001 &&
-        (safety_trigger || significant_change)) {
-        mu_change_callback_(new_mu);
+    const MuGainPair gain = ComputeMuGain(Rt, last_decision_context_);
+    const uint32_t gcc_bw = static_cast<uint32_t>(last_decision_context_.gcc_bw_bps);
+
+    if (mu_gain_change_callback_ && gcc_bw > 0) {
+        mu_gain_change_callback_(gain, gcc_bw);
+    }
+    if (mu_change_callback_) {
+        mu_change_callback_(gain.EffectiveMu());
     }
 }
 
@@ -208,15 +255,20 @@ uint32_t RLStateManager::CalculateTransmissionOpportunities(Time current_time, T
         return 0;
     }
     
-    double send_time_seconds = static_cast<double>(packet_size * 8) / trace_bandwidth_bps;
-    Time packet_send_time = Seconds(send_time_seconds);
-    
+    // 发送时间用 max(传入带宽, 200kbps)，避免 gcc 偏低 → send_time 过大 → Rt 恒为 0
+    const double min_bw_for_rt = 200000.0;
+    const double bw_send = std::max(trace_bandwidth_bps, min_bw_for_rt);
+    const double send_time_seconds = static_cast<double>(packet_size * 8) / bw_send;
+    const Time packet_send_time = Seconds(send_time_seconds);
+
     Time available_time = T_remain - packet_send_time;
     if (available_time <= Seconds(0)) {
-        return 0;
+        return static_cast<uint32_t>(
+            std::floor(T_remain.GetSeconds() / current_rtt_.GetSeconds()));
     }
 
-    uint32_t Rt = static_cast<uint32_t>(std::floor(available_time.GetSeconds() / current_rtt_.GetSeconds()));
+    const uint32_t Rt = static_cast<uint32_t>(
+        std::floor(available_time.GetSeconds() / current_rtt_.GetSeconds()));
     
     NS_LOG_DEBUG("Transmission opportunities calculation:");
     NS_LOG_DEBUG("  Current time: " << current_time.GetSeconds() << "s");
@@ -767,24 +819,7 @@ double RLStateManager::GetLearnerMu(uint32_t Rt, double loss_rate,
 }
 
 double RLStateManager::GetLearnerMu(uint32_t Rt, const MuFeedbackContext& feedback) {
-    const double loss_for_lookup = feedback.EffectiveLoss();
-    double out_mu = 1.0;
-
-    // Route A：查表/learner 直接输出 μ；不做时间窗 warmup、强制 μ=1 等人工压制
-    if (learner_enabled_ && mu_learner_) {
-        MuState state = BuildMuState(Rt, feedback);
-        out_mu = mu_learner_->Act(state).mu;
-    }
-
-    // 仅严重拥塞时 cap（反应式兜底，非 proactive 探测压制）
-    out_mu = ApplyFeedbackPolicy(out_mu, Rt, loss_for_lookup, feedback);
-    out_mu = ApplyMuSlewRate(out_mu);
-    current_mu_ = ClipMuOutput(out_mu);
-    NS_LOG_DEBUG("GetLearnerMu: Rt=" << Rt << ", win_loss=" << feedback.window_loss
-                << ", burst_loss=" << feedback.burst_loss
-                << ", delay=" << feedback.delay_ms
-                << ", gcc_trend=" << feedback.gcc_trend
-                << " -> mu=" << current_mu_);
+    ComputeMuGain(Rt, feedback);
     return current_mu_;
 }
 

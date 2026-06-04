@@ -118,13 +118,75 @@ struct MuState {
     }
 };
 
-// 动作结构：输出 mu
+// GCC 调速非对称增益：涨速 ×μ_up，跌速 ×μ_down（μ_down<1 表示少跟跌）
+struct MuGainPair {
+    double mu_up = 1.0;
+    double mu_down = 1.0;
+
+    MuGainPair() = default;
+    MuGainPair(double up, double down) : mu_up(up), mu_down(down) {}
+
+    double EffectiveMu() const {
+        return 0.5 * (mu_up + mu_down);
+    }
+};
+
+// Route B 增益策略（解析式 + 表偏置）
+struct MuGainPolicyConfig {
+    double rt_ref = 4.0;
+    double loss_safe = 0.04;
+    double k_up = 0.15;
+    double k_down = 0.18;
+    double mu_up_min = 1.0;
+    double mu_up_max = 1.08;
+    double mu_down_min = 0.82;
+    double mu_down_max = 1.0;
+    double gcc_bw_floor_bps = 100000.0;
+    // target 相对 gcc 的上限（防 overshoot）
+    double target_up_cap_ratio = 1.06;
+    // 单次上调不超过当前 target 的比例
+    double max_rise_ratio_per_step = 0.08;
+    double max_fall_ratio_per_step = 0.06;
+    double max_rise_bps_per_step = 300000.0;
+    double target_hold_floor_bps = 200000.0;
+    // 仿真中相对 trace 容量的上限倍数（0=不启用）
+    double trace_cap_ratio = 1.05;
+    // under-util 主动 probe（loss 低且远低于链路容量时）
+    double under_util_threshold = 0.45;
+    double probe_loss_max = 0.025;
+    double under_util_cap_ratio = 1.10;
+    double under_util_max_rise_ratio = 0.12;
+    double under_util_probe_gap_frac = 0.15;
+    double under_util_mu_up_max = 1.10;
+    double bias_up_max = 0.08;
+    double bias_down_max = 0.20;
+    double gain_slew_max = 0.03;
+    double gain_apply_interval_ms = 80.0;
+    // 打破 Rt-μ-GCC 正反馈：GCC 塌缩后冷却、target 平滑、Rt 带宽/跌落限速
+    double gcc_collapse_cooldown_ms = 3000.0;
+    double target_ema_alpha = 0.40;
+    double rt_slew_drop_frac = 0.30;
+    double rt_bw_applied_blend = 0.70;
+    // 临近 deadline：抑制 μ_up，避免高位发不完帧
+    double deadline_guard_t_remain_frac = 0.40;
+    double deadline_guard_mu_up_cut = 0.08;
+    double deadline_guard_mu_down_cut = 0.10;
+    double deadline_send_slack_ratio = 0.95;
+};
+
+// 动作结构：μ_up/μ_down（mu 字段兼容日志为 EffectiveMu）
 struct MuAction {
     double mu;
+    double mu_down;
     double log_prob;
-    
-    MuAction() : mu(1.0), log_prob(0.0) {}
-    MuAction(double m, double lp = 0.0) : mu(m), log_prob(lp) {}
+
+    MuAction() : mu(1.0), mu_down(1.0), log_prob(0.0) {}
+    MuAction(double up, double lp = 0.0)
+        : mu(up), mu_down(1.0), log_prob(lp) {}
+    MuAction(double up, double down, double lp)
+        : mu(up), mu_down(down), log_prob(lp) {}
+    explicit MuAction(const MuGainPair& g, double lp = 0.0)
+        : mu(g.mu_up), mu_down(g.mu_down), log_prob(lp) {}
 };
 
 // 经验结构：用于组级更新
@@ -149,6 +211,10 @@ struct MuFeedbackContext {
     double gcc_bw_bps = 0.0;
     // (recent_gcc - older_gcc) / older_gcc；负值表示 GCC 估计在下降
     double gcc_trend = 0.0;
+    // 接收速率 / 链路容量（EMA）；与 gcc 估计耦合，不能单独判断 under-util
+    double bandwidth_utilization = 1.0;
+    // 当前 GCC / 近窗 GCC 峰值；<1 表示估计远低于近期可达水平（可 probe）
+    double gcc_peak_ratio = 1.0;
 
     double EffectiveLoss() const {
         return std::max(window_loss, burst_loss);
@@ -173,20 +239,24 @@ struct MuFeedbackPolicyConfig {
     double gcc_rise_cap_for_probe = 0.03;
     double recovery_window_loss_max = 0.03;
     double recovery_burst_loss_max = 0.04;
-    double recovery_mu_floor = 1.0;
-    double mu_slew_max_up = 0.02;
+    double recovery_mu_floor = 1.03;
+    // U 低于此阈值且 loss 低、GCC 在升 → 允许 probe 抬 μ
+    double under_util_threshold = 0.6;
+    double mu_slew_max_up = 0.03;
     double mu_slew_max_down = 0.03;
 };
 
-// 查表学习器：单个 (Rt, loss) 格子
+// 查表学习器：单个 (Rt, loss) 格子 — 存 μ_up/μ_down 偏置（非固定 μ）
 struct MuTableEntry {
-    double mu;
-    double baseline_reward;
-    double last_reward;
-    uint32_t visit_count;
-    
-    MuTableEntry(double initial_mu = 1.0)
-        : mu(initial_mu), baseline_reward(0.0), last_reward(0.0), visit_count(0) {}
+    double mu_up_bias = 0.0;
+    double mu_down_bias = 0.0;
+    double baseline_reward = 0.0;
+    double last_reward = 0.0;
+    uint32_t visit_count = 0;
+
+    MuTableEntry() = default;
+    explicit MuTableEntry(double up_bias, double down_bias = 0.0)
+        : mu_up_bias(up_bias), mu_down_bias(down_bias) {}
 };
 
 // 学习器配置结构
