@@ -1,10 +1,15 @@
 #include <unistd.h>
 #include <sys/types.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <fstream>
 #include <cstring>
+#include <cerrno>
+#include <vector>
+#include <string>
 
 #include "ns3/webrtc-defines.h"
 #include "simulation.h"
@@ -34,6 +39,134 @@ struct CoutRestorer {
 bool TraceFileExists(const std::string& path) {
     std::ifstream f(path);
     return f.good();
+}
+
+std::string GetCwdPrefix() {
+    char cwd_buf[512] = {0};
+    if (getcwd(cwd_buf, sizeof(cwd_buf)) != cwd_buf) {
+        return "";
+    }
+    std::string cwd(cwd_buf);
+    if (!cwd.empty() && cwd.back() != '/') {
+        cwd.push_back('/');
+    }
+    return cwd;
+}
+
+std::string ResolvePathUnderCwd(const std::string& path) {
+    if (path.empty() || path[0] == '/') {
+        return path;
+    }
+    return GetCwdPrefix() + path;
+}
+
+bool EnsureDirectoryExists(const std::string& dir_path) {
+    if (dir_path.empty()) {
+        return true;
+    }
+    struct stat st;
+    if (stat(dir_path.c_str(), &st) == 0) {
+        return S_ISDIR(st.st_mode);
+    }
+    const size_t slash = dir_path.find_last_of('/');
+    if (slash != std::string::npos && slash > 0) {
+        if (!EnsureDirectoryExists(dir_path.substr(0, slash))) {
+            return false;
+        }
+    }
+    if (mkdir(dir_path.c_str(), 0755) == 0) {
+        return true;
+    }
+    return errno == EEXIST;
+}
+
+bool EnsureParentDirectoryExists(const std::string& file_path) {
+    const size_t slash = file_path.find_last_of('/');
+    if (slash == std::string::npos || slash == 0) {
+        return true;
+    }
+    return EnsureDirectoryExists(file_path.substr(0, slash));
+}
+
+bool ArgHasPrefix(const char* arg, const char* prefix) {
+    return arg && std::strncmp(arg, prefix, std::strlen(prefix)) == 0;
+}
+
+// train_episodes>1 时每轮独立子进程运行，避免 WebRTC 重复 teardown 触发 SIGSEGV
+int RunTrainingEpisodesInSubprocess(int argc, char* argv[], uint32_t train_episodes,
+                                    const std::string& instance) {
+    int failed_episodes = 0;
+    for (uint32_t ep = 1; ep <= train_episodes; ++ep) {
+        std::vector<std::string> child_args;
+        child_args.emplace_back(argv[0]);
+        bool train_episodes_set = false;
+
+        for (int i = 1; i < argc; ++i) {
+            const char* arg = argv[i];
+            if (ArgHasPrefix(arg, "--train_episodes=")) {
+                child_args.emplace_back("--train_episodes=1");
+                train_episodes_set = true;
+                continue;
+            }
+            if (std::strcmp(arg, "--train_episodes") == 0 && i + 1 < argc) {
+                child_args.emplace_back("--train_episodes=1");
+                train_episodes_set = true;
+                ++i;
+                continue;
+            }
+            if (ArgHasPrefix(arg, "--it=")) {
+                child_args.emplace_back(std::string("--it=") + instance + "_ep"
+                                        + std::to_string(ep));
+                continue;
+            }
+            child_args.push_back(arg);
+        }
+        if (!train_episodes_set) {
+            child_args.emplace_back("--train_episodes=1");
+        }
+
+        std::vector<char*> c_argv;
+        c_argv.reserve(child_args.size() + 1);
+        for (auto& item : child_args) {
+            c_argv.push_back(const_cast<char*>(item.c_str()));
+        }
+        c_argv.push_back(nullptr);
+
+        std::cerr << "[progress] Spawning training episode " << ep << "/"
+                  << train_episodes << " (it=" << instance << "_ep" << ep << ")"
+                  << std::endl;
+        const pid_t pid = fork();
+        if (pid < 0) {
+            std::perror("fork");
+            return 1;
+        }
+        if (pid == 0) {
+            execv(argv[0], c_argv.data());
+            std::perror("execv");
+            _exit(127);
+        }
+
+        int status = 0;
+        if (waitpid(pid, &status, 0) < 0) {
+            std::perror("waitpid");
+            return 1;
+        }
+        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            std::cerr << "[progress] Episode " << ep << "/" << train_episodes
+                      << " finished successfully" << std::endl;
+            continue;
+        }
+
+        ++failed_episodes;
+        std::cerr << "ERROR: Episode " << ep << "/" << train_episodes << " failed";
+        if (WIFEXITED(status)) {
+            std::cerr << " (exit " << WEXITSTATUS(status) << ")";
+        } else if (WIFSIGNALED(status)) {
+            std::cerr << " (signal " << WTERMSIG(status) << ")";
+        }
+        std::cerr << std::endl;
+    }
+    return failed_episodes > 0 ? 1 : 0;
 }
 
 }  // namespace
@@ -69,6 +202,8 @@ int main(int argc, char* argv[]) {
     std::string group_loss_penalty_str("0.5");
     std::string train_episodes_str("1");
     std::string bandit_model_path("");
+    std::string model_dir("models");
+    std::string eval_only_str("false");
     
     // 解析命令行参数
     CommandLine cmd;
@@ -99,7 +234,9 @@ int main(int argc, char* argv[]) {
     cmd.AddValue("mu_delay_rise_ms", "delay rise vs EMA to reduce mu (default 15.0 ms)", mu_delay_rise_ms_str);
     cmd.AddValue("group_loss_penalty", "Rt-group reward penalty weight alpha for group loss", group_loss_penalty_str);
     cmd.AddValue("train_episodes", "number of sequential training episodes on same trace/model", train_episodes_str);
-    cmd.AddValue("bandit_model", "persistent Bandit theta model path (default: <table>_bandit_theta.csv)", bandit_model_path);
+    cmd.AddValue("bandit_model", "persistent Bandit theta model path (default: <model_dir>/<it>_bandit_theta.csv)", bandit_model_path);
+    cmd.AddValue("model_dir", "directory for learner model save/load (default: models, relative to ns-3.31 cwd)", model_dir);
+    cmd.AddValue("eval_only", "Bandit inference only: load theta, no online update, no exploration", eval_only_str);
     
     cmd.Parse(argc, argv);
     
@@ -108,6 +245,18 @@ int main(int argc, char* argv[]) {
     bool learner_mode = (learner_enabled_str == "true" || learner_enabled_str == "1" || learner_enabled_str == "yes");
     bool skip_frame_enabled = (skip_frame_str == "true" || skip_frame_str == "1" || skip_frame_str == "yes");
     bool table_lookup_mode = (table_lookup_str == "true" || table_lookup_str == "1" || table_lookup_str == "yes");
+    bool eval_only_mode = (eval_only_str == "true" || eval_only_str == "1" || eval_only_str == "yes");
+    if (eval_only_mode) {
+        if (learner_mode) {
+            std::cout << "NOTE: --eval_only=true overrides --learner=true (inference only, no update)" << std::endl;
+        }
+        learner_mode = false;
+        table_lookup_mode = true;
+        if (learner_type != "bandit") {
+            std::cout << "NOTE: --eval_only forces --learner_type=bandit" << std::endl;
+            learner_type = "bandit";
+        }
+    }
     if (learner_mode) {
         table_lookup_mode = true;
     }
@@ -215,6 +364,10 @@ int main(int argc, char* argv[]) {
         std::cerr << "ERROR: train_episodes must be >= 1" << std::endl;
         return 1;
     }
+    if (eval_only_mode && train_episodes > 1) {
+        std::cerr << "ERROR: --eval_only does not support train_episodes > 1" << std::endl;
+        return 1;
+    }
     
     // 设置默认帧trace输出路径
     if (frame_trace_output.empty()) {
@@ -224,31 +377,36 @@ int main(int argc, char* argv[]) {
         mu_table_model_path = "global_rt_loss_mu_matrix.csv";
     }
     if (table_lookup_mode && mu_table_model_path[0] != '/') {
-        char cwd_buf[512] = {0};
-        if (getcwd(cwd_buf, sizeof(cwd_buf)) == cwd_buf) {
-            std::string cwd(cwd_buf);
-            if (!cwd.empty() && cwd.back() != '/') {
-                cwd.push_back('/');
+        mu_table_model_path = ResolvePathUnderCwd(mu_table_model_path);
+    }
+
+    std::string model_dir_abs = ResolvePathUnderCwd(model_dir);
+    if (!model_dir_abs.empty() && model_dir_abs.back() == '/') {
+        model_dir_abs.pop_back();
+    }
+    EnsureDirectoryExists(model_dir_abs);
+
+    const bool bandit_learner = (learner_type == "bandit");
+    if (bandit_model_path.empty()) {
+        if (bandit_learner) {
+            bandit_model_path = model_dir_abs + "/" + instance + "_bandit_theta.csv";
+        } else if (!mu_table_model_path.empty()) {
+            const size_t dot = mu_table_model_path.rfind('.');
+            if (dot != std::string::npos) {
+                bandit_model_path = mu_table_model_path.substr(0, dot) + "_bandit_theta.csv";
+            } else {
+                bandit_model_path = mu_table_model_path + "_bandit_theta.csv";
             }
-            mu_table_model_path = cwd + mu_table_model_path;
+        }
+    } else if (bandit_model_path[0] != '/') {
+        if (bandit_model_path.find('/') == std::string::npos) {
+            bandit_model_path = model_dir_abs + "/" + bandit_model_path;
+        } else {
+            bandit_model_path = ResolvePathUnderCwd(bandit_model_path);
         }
     }
-    if (bandit_model_path.empty() && !mu_table_model_path.empty()) {
-        const size_t dot = mu_table_model_path.rfind('.');
-        if (dot != std::string::npos) {
-            bandit_model_path = mu_table_model_path.substr(0, dot) + "_bandit_theta.csv";
-        } else {
-            bandit_model_path = mu_table_model_path + "_bandit_theta.csv";
-        }
-    } else if (!bandit_model_path.empty() && bandit_model_path[0] != '/') {
-        char cwd_buf[512] = {0};
-        if (getcwd(cwd_buf, sizeof(cwd_buf)) == cwd_buf) {
-            std::string cwd(cwd_buf);
-            if (!cwd.empty() && cwd.back() != '/') {
-                cwd.push_back('/');
-            }
-            bandit_model_path = cwd + bandit_model_path;
-        }
+    if (!bandit_model_path.empty()) {
+        EnsureParentDirectoryExists(bandit_model_path);
     }
 
     std::cout << "Starting single trace simulation with real frame analysis..." << std::endl;
@@ -287,35 +445,33 @@ int main(int argc, char* argv[]) {
     std::cout << "Mu delay rise threshold: " << mu_delay_rise_ms << " ms" << std::endl;
     std::cout << "Group loss penalty alpha: " << group_loss_penalty_weight << std::endl;
     std::cout << "Train episodes: " << train_episodes << std::endl;
+    if (eval_only_mode) {
+        std::cout << "Eval only: ENABLED (Bandit lookup, no update, no exploration)" << std::endl;
+    }
+    if (bandit_learner || !bandit_model_path.empty()) {
+        std::cout << "Model directory: " << model_dir_abs << std::endl;
+    }
     if (!bandit_model_path.empty()) {
         std::cout << "Bandit model path: " << bandit_model_path << std::endl;
+    }
+
+    if (train_episodes > 1) {
+        std::cout << "Multi-episode training uses one subprocess per episode "
+                     "(avoids WebRTC teardown crash)." << std::endl;
+        return RunTrainingEpisodesInSubprocess(argc, argv, train_episodes, instance);
     }
     
     for (uint32_t ep = 1; ep <= train_episodes; ++ep) {
         std::string run_instance = instance;
-        if (train_episodes > 1) {
-            run_instance = instance + "_ep" + std::to_string(ep);
-        }
         std::string run_frame_trace = frame_trace_output;
-        if (train_episodes > 1) {
-            run_frame_trace = folder + "/" + run_instance + "_frame_trace.csv";
-        }
-        if (train_episodes > 1) {
-            std::cout << "\n========== Training episode " << ep << "/"
-                      << train_episodes << " (instance=" << run_instance << ") =========="
-                      << std::endl;
-        }
         std::cerr << "[progress] Starting episode " << ep << "/" << train_episodes << std::endl;
-        const bool exit_process_when_done = (ep == train_episodes);
+        const bool exit_process_when_done = true;
         run_single_trace_simulation(trace_file, run_instance, controller_type, 1, mb, ls, folder, mu, oscc_mode,
                                    fps, run_frame_trace, skip_frame_enabled, learner_mode, learner_type,
                                    mu_table_model_path, learner_mu_min, frame_terminal_weight, table_lookup_mode,
                                    loss_window_s, burst_loss_window_s, mu_probe_boost_max,
                                    mu_congestion_burst_loss, mu_congestion_window_loss, mu_delay_rise_ms,
                                    group_loss_penalty_weight, bandit_model_path, exit_process_when_done);
-        if (train_episodes > 1 && ep < train_episodes) {
-            std::cerr << "[progress] Episode " << ep << "/" << train_episodes << " complete, continuing..." << std::endl;
-        }
     }
     
     std::cout << "=== WebRTC TraceAll-Frame with Real Frame Analysis Completed Successfully ===" << std::endl;

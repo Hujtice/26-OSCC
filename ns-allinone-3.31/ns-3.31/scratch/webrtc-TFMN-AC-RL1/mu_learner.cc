@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <limits>
 #include <sstream>
+#include <sys/stat.h>
+#include <cerrno>
 
 namespace oscc {
 
@@ -581,6 +583,28 @@ double DotFeatures(const std::vector<double>& theta, const std::vector<double>& 
     return y;
 }
 
+bool EnsureParentDirectoryExistsForFile(const std::string& file_path) {
+    const size_t slash = file_path.find_last_of('/');
+    if (slash == std::string::npos || slash == 0) {
+        return true;
+    }
+    const std::string dir = file_path.substr(0, slash);
+    struct stat st;
+    if (stat(dir.c_str(), &st) == 0) {
+        return S_ISDIR(st.st_mode);
+    }
+    const size_t parent_slash = dir.find_last_of('/');
+    if (parent_slash != std::string::npos && parent_slash > 0) {
+        if (!EnsureParentDirectoryExistsForFile(dir)) {
+            return false;
+        }
+    }
+    if (mkdir(dir.c_str(), 0755) == 0) {
+        return true;
+    }
+    return errno == EEXIST;
+}
+
 std::string ResolveBanditModelPath(const MuLearnerConfig& config) {
     if (!config.bandit_model_path.empty()) {
         return config.bandit_model_path;
@@ -715,6 +739,7 @@ void BanditMuLearner::TouchModelFile() {
 }
 
 bool BanditMuLearner::SaveThetaCsv(const std::string& filename) const {
+    EnsureParentDirectoryExistsForFile(filename);
     std::ofstream file(filename);
     if (!file.is_open()) {
         NS_LOG_ERROR("Cannot open bandit theta file: " << filename);

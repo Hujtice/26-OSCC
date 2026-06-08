@@ -243,6 +243,34 @@ cd /home/hjt/OSCC/ns-allinone-3.31/ns-3.31
   --folder=results --it=learner_test"
 ```
 
+
+**当前最佳执行指令** 
+  --learner=true \继续训练
+
+```
+cd /OSCC/ns-allinone-3.31/ns-3.31$ 
+./waf --run "webrtc-TFMN-AC-RL1 \
+  --trace=traces/traces/AItrans/AItrans_2.log \
+  --it=routeB_bandit_115 \
+  --folder=trace_results \
+  --learner=true \
+  --learner_type=bandit \
+  --train_episodes=1 \
+  --skip=true --frame_terminal_weight=1.5\
+  --bandit_model=/tmp/routeB_bandit_theta.csv"
+```
+在线推理
+./waf --run "webrtc-TFMN-AC-RL1 \
+  --trace=traces/traces/AItrans/AItrans_2.log \
+  --it=routeB_bandit_115_eval \
+  --folder=trace_results \
+  --eval_only=true \
+  --skip=true \
+  --frame_terminal_weight=1.5 \
+  --bandit_model=bandit_eval_copy.csv \
+  --model_dir=models \
+  --train_episodes=1"
+
 **Learner 模式 (两层 MLP - 需要 LibTorch)**:
 ```bash
 ./waf --run "webrtc-TFMN-AC-RL1 \
@@ -282,7 +310,7 @@ Rt = floor((T_deadline - T_now - T_send) / RTT)
 
 ### 4. 奖励函数设计
 ```cpp
-reward = 2.5 * U - 10 * p_delay - 10 * p_loss - 10 * p_mddl
+reward =10* U - 2.5 * p_delay - 10 * p_loss - 10 * p_mddl
 ```
 - U: 带宽利用率
 - p_delay: 延迟惩罚（分段函数）

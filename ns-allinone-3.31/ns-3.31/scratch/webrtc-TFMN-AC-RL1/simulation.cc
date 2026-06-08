@@ -472,7 +472,7 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
             
             std::unique_ptr<IMuLearner> learner;
 
-            if (!table_lookup_mode && (learner_type == "mlp" || learner_type == "torch")) {
+            if (learner_type == "mlp" || learner_type == "torch") {
                 config.initial_mu = std::max(learner_mu_floor, std::min(learner_mu_ceil, bandwidth_scale_factor));
 #ifdef OSCC_USE_TORCH
                 learner = std::make_unique<TorchMLPMuLearner>(config);
@@ -482,9 +482,14 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
                 std::cerr << "Falling back to TableMuLearner..." << std::endl;
                 learner = std::make_unique<TableMuLearner>(config);
 #endif
-            } else if (!table_lookup_mode && learner_type == "bandit") {
+            } else if (learner_type == "bandit") {
                 config.initial_mu = std::max(learner_mu_floor, std::min(learner_mu_ceil, bandwidth_scale_factor));
-                learner = std::make_unique<BanditMuLearner>(config);
+                auto bandit = std::make_unique<BanditMuLearner>(config);
+                if (!learner_mode) {
+                    bandit->SetExplorationEnabled(false);
+                    std::cout << "MuLearner " << i << " Bandit eval mode: exploration OFF, update OFF" << std::endl;
+                }
+                learner = std::move(bandit);
                 std::cout << "MuLearner " << i << " created as BanditMuLearner (policy gradient)" << std::endl;
             } else {
                 config.initial_mu = TableMuLearner::kDefaultCellMu;
@@ -616,28 +621,6 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
         }
     }
     
-    if (!exit_process_when_done) {
-        std::cerr << "[progress] Detaching WebRTC apps before session shutdown..." << std::endl;
-        for (const auto& app : send_apps) {
-            if (app) {
-                app->DetachFromSession();
-            }
-        }
-        for (const auto& app : recv_apps) {
-            if (app) {
-                app->DetachFromSession();
-            }
-        }
-        std::cerr << "[progress] Shutting down WebRTC sessions..." << std::endl;
-        for (auto& sm : sesssion_manager) {
-            if (sm) {
-                sm->Shutdown();
-            }
-        }
-        sesssion_manager.clear();
-        std::cerr << "[progress] WebRTC sessions released" << std::endl;
-    }
-
     Simulator::Destroy();
     std::cout << "Simulator destroyed" << std::endl;
     std::cerr << "[progress] Simulator destroyed" << std::endl;
@@ -647,20 +630,18 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
         time_controller = nullptr;
     }
     std::cerr << "[progress] TimeController deleted" << std::endl;
-    
+
     {
         int64_t last_stamp = calculator->GetLastReceiptMillis();
         int64_t channnel_bit = 0;
-        
+
         if (changer) {
             changer->TotalThroughput(MilliSeconds(last_stamp), channnel_bit);
-        } else {
-            if (last_stamp > startapptime * 1000) {
-                double duration_seconds = (last_stamp - startapptime * 1000) / 1000.0;
-                channnel_bit = static_cast<int64_t>(bps * duration_seconds);
-            }
+        } else if (last_stamp > startapptime * 1000) {
+            const double duration_seconds = (last_stamp - startapptime * 1000) / 1000.0;
+            channnel_bit = static_cast<int64_t>(bps * duration_seconds);
         }
-        
+
         calculator->CalculateUtil(prefix, channnel_bit);
     }
 
@@ -669,8 +650,8 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
         delete trace;
     }
     trace_vec.clear();
-    
-    uint32_t elapse = (get_os_millis() - last);
+
+    const uint32_t elapse = (get_os_millis() - last);
     std::cout << "run time millis: " << elapse << std::endl;
     std::cerr << "[progress] test_app_on_p2p finished (wall " << elapse << " ms)" << std::endl;
 
@@ -680,6 +661,9 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
         std::cerr.flush();
         _exit(0);
     }
+
+    std::cerr << "[progress] WARNING: falling through WebRTC teardown (may crash); "
+                 "use train_episodes subprocess mode or single-episode _exit" << std::endl;
 }
 
 void run_single_trace_simulation(const std::string& trace_file, const std::string& instance, 

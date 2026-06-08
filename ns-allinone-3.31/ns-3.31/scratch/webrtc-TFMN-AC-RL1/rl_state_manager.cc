@@ -116,6 +116,22 @@ void RLStateManager::LookupTableBias(uint32_t Rt, const MuFeedbackContext& feedb
     if (!learner_enabled_ || !mu_learner_) {
         return;
     }
+    if (auto* bandit = dynamic_cast<BanditMuLearner*>(mu_learner_)) {
+        const MuState state = BuildMuState(Rt, feedback);
+        const MuAction action = bandit->Act(state);
+        up_bias = action.mu - 1.0;
+        down_bias = std::max(0.0, 1.0 - action.mu_down);
+        return;
+    }
+#ifdef OSCC_USE_TORCH
+    if (auto* torch_mlp = dynamic_cast<TorchMLPMuLearner*>(mu_learner_)) {
+        const MuState state = BuildMuState(Rt, feedback);
+        const MuAction action = torch_mlp->Act(state);
+        up_bias = action.mu - 1.0;
+        down_bias = std::max(0.0, 1.0 - action.mu_down);
+        return;
+    }
+#endif
     auto* table_learner = dynamic_cast<TableMuLearner*>(mu_learner_);
     if (!table_learner) {
         return;
@@ -357,7 +373,7 @@ double RLStateManager::CalculateReward(double mu_prev, double recv_rate_bps, dou
     // double delay_weight = 2.5;
     // double loss_weight = 10;
     // double mddl_weight = 10.0;
-    double U_weight = 0.2;
+    double U_weight = 0.1;
     double delay_weight = 0.2;
     double loss_weight = 0.3;
     double mddl_weight = 0.3;
@@ -712,6 +728,9 @@ void RLStateManager::OutputLearnerLog(const std::string& filename_prefix, double
             bandit->SaveThetaCsv(bandit->GetModelPath());
             std::cout << "[RLStateManager] Updated bandit theta: "
                       << bandit->GetModelPath() << std::endl;
+        } else if (!bandit->GetModelPath().empty()) {
+            std::cout << "[RLStateManager] Lookup-only: bandit theta NOT modified ("
+                      << bandit->GetModelPath() << ")" << std::endl;
         }
     }
     

@@ -274,7 +274,7 @@ struct MuLearnerConfig {
     double initial_mu = 1.0;
     double loss_bin_size = 0.01;
     std::string table_model_path = "";
-    std::string bandit_model_path = "";  // 空则沿用 table 路径加 _bandit_theta.csv
+    std::string bandit_model_path = "";  // 空则默认 <model_dir>/<instance>_bandit_theta.csv
     bool table_persistent = true;
     bool table_enforce_monotonic = true;
     bool table_update_enabled = false;  // true: 根据 reward 在线更新表；false: 仅查表
