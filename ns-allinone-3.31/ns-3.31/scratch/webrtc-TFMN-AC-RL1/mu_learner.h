@@ -10,6 +10,18 @@
 
 namespace oscc {
 
+// 单次 Bandit 策略梯度更新的训练轨迹（用于 loss 收敛曲线）
+struct BanditTrainingStep {
+    uint32_t update = 0;
+    double reward = 0.0;
+    double baseline = 0.0;
+    double advantage = 0.0;
+    double surrogate_loss = 0.0;  // L_t = -A_t * mu_pred
+    double abs_advantage = 0.0;
+    double mu_pred = 1.0;
+    double theta_norm = 0.0;
+};
+
 // ============================================================================
 // 学习器接口（纯虚类）- 未来可扩展为 Actor-Critic
 // ============================================================================
@@ -66,9 +78,12 @@ public:
     const std::vector<double>& GetTheta() const { return theta_; }
     uint32_t GetUpdateCount() const { return update_count_; }
     const std::string& GetModelPath() const { return model_path_; }
+    double GetLastSurrogateLoss() const { return last_surrogate_loss_; }
+    const std::vector<BanditTrainingStep>& GetTrainingTrace() const { return training_trace_; }
 
     bool SaveThetaCsv(const std::string& filename) const;
     bool LoadThetaCsv(const std::string& filename);
+    bool OutputTrainingTraceCsv(const std::string& filename) const;
     
 private:
     void TouchModelFile();
@@ -81,6 +96,8 @@ private:
     double last_sigmoid_;
     uint32_t update_count_;
     std::string model_path_;
+    double last_surrogate_loss_ = 0.0;
+    std::vector<BanditTrainingStep> training_trace_;
     
     std::vector<MuExperience> pending_experiences_;
     std::mt19937 rng_;

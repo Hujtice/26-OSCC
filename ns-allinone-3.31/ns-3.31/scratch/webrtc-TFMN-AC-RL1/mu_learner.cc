@@ -714,6 +714,26 @@ void BanditMuLearner::MaybeUpdate() {
                 g *= clip_scale;
             }
         }
+
+        const double mu_pred =
+            config_.mu_min + (config_.mu_max - config_.mu_min) * sigmoid_y;
+        const double surrogate_loss = -advantage * mu_pred;
+        last_surrogate_loss_ = surrogate_loss;
+
+        double theta_norm_sq = 0.0;
+        for (double t : theta_) {
+            theta_norm_sq += t * t;
+        }
+        BanditTrainingStep step;
+        step.update = update_count_ + 1;
+        step.reward = exp.reward;
+        step.baseline = baseline_;
+        step.advantage = advantage;
+        step.surrogate_loss = surrogate_loss;
+        step.abs_advantage = std::abs(advantage);
+        step.mu_pred = mu_pred;
+        step.theta_norm = std::sqrt(theta_norm_sq);
+        training_trace_.push_back(step);
         
         // 更新 theta
         for (size_t i = 0; i < kBanditFeatureDim; ++i) {
@@ -758,6 +778,35 @@ bool BanditMuLearner::SaveThetaCsv(const std::string& filename) const {
     file << "\n";
     file.close();
     std::cout << "[BanditMuLearner] Saved theta to " << filename << std::endl;
+    return true;
+}
+
+bool BanditMuLearner::OutputTrainingTraceCsv(const std::string& filename) const {
+    if (training_trace_.empty()) {
+        return false;
+    }
+    EnsureParentDirectoryExistsForFile(filename);
+    std::ofstream file(filename);
+    if (!file.is_open()) {
+        NS_LOG_ERROR("Cannot open bandit training trace file: " << filename);
+        return false;
+    }
+    file << "# BanditMuLearner per-update training trace\n";
+    file << "# surrogate_loss = -advantage * mu_pred (policy-gradient surrogate)\n";
+    file << "update,reward,baseline,advantage,surrogate_loss,abs_advantage,mu_pred,theta_norm\n";
+    for (const auto& step : training_trace_) {
+        file << step.update << ","
+             << step.reward << ","
+             << step.baseline << ","
+             << step.advantage << ","
+             << step.surrogate_loss << ","
+             << step.abs_advantage << ","
+             << step.mu_pred << ","
+             << step.theta_norm << "\n";
+    }
+    file.close();
+    std::cout << "[BanditMuLearner] Saved training trace (" << training_trace_.size()
+              << " steps) to " << filename << std::endl;
     return true;
 }
 

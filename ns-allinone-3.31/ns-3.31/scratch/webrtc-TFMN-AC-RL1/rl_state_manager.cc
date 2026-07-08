@@ -724,6 +724,10 @@ void RLStateManager::OutputLearnerLog(const std::string& filename_prefix, double
         }
         file << "exploration_sigma," << bandit->GetConfig().exploration_sigma << std::endl;
         file << "learning_rate," << bandit->GetConfig().learning_rate << std::endl;
+        file << "last_surrogate_loss," << bandit->GetLastSurrogateLoss() << std::endl;
+        std::string trace_file = filename_prefix + "_mu=" + std::to_string(initial_mu) +
+                                 "_L=" + std::to_string(initial_loss_rate) + "_learner_training_trace.csv";
+        bandit->OutputTrainingTraceCsv(trace_file);
         if (bandit->GetConfig().table_update_enabled && !bandit->GetModelPath().empty()) {
             bandit->SaveThetaCsv(bandit->GetModelPath());
             std::cout << "[RLStateManager] Updated bandit theta: "

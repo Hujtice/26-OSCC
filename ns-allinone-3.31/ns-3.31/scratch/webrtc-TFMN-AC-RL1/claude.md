@@ -271,6 +271,16 @@ cd /OSCC/ns-allinone-3.31/ns-3.31$
   --model_dir=models \
   --train_episodes=1"
 
+/waf --run "webrtc-TFMN-AC-RL1 \
+  --trace='traces/traces/AItrans/AItrans_2.log' \
+  --it=RtMuDemo_AItrans7-v7 \
+  --folder=Rt_demo_results \
+  --eval_only=true --learner_type=bandit --skip=true \
+  --frame_terminal_weight=1.5 --model_dir=models \
+  --bandit_model=bandit_w15_best_GOLD.csv \
+   --train_episodes=1"
+
+
 **Learner 模式 (两层 MLP - 需要 LibTorch)**:
 ```bash
 ./waf --run "webrtc-TFMN-AC-RL1 \
