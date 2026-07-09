@@ -715,6 +715,7 @@ void RLStateManager::OutputLearnerLog(const std::string& filename_prefix, double
 
     BanditMuLearner* bandit = dynamic_cast<BanditMuLearner*>(mu_learner_);
     if (bandit) {
+        bandit->EndEpisode();
         const auto& theta = bandit->GetTheta();
         file << "learner_type,bandit" << std::endl;
         file << "bandit_updates," << bandit->GetUpdateCount() << std::endl;

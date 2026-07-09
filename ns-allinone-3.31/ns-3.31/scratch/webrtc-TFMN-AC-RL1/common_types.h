@@ -266,11 +266,21 @@ struct MuLearnerConfig {
     double rt_max = 20.0;
     double loss_max = 0.1;
     double learning_rate = 0.01;
+    double learning_rate_min = 0.0001;
+    double learning_rate_decay = 1.0;  // multiply per Bandit update; 1.0 = constant
     double mu_step_max = 0.01;  // 单次调整 μ 的上限（相对当前 μ 的 ± 步长）
     double baseline_decay = 0.95;
     double grad_clip = 1.0;
+    double advantage_clip = 0.0;  // 0 = disabled
     double exploration_sigma = 0.05;
+    double exploration_sigma_min = 0.0;
+    double exploration_decay = 1.0;  // multiply per Bandit update; 1.0 = constant
     bool exploration_enabled = true;
+    double reward_clip_max = 0.0;  // 0 = disabled; clip reward before baseline/advantage
+    bool episode_smooth_reward = false;  // use running episode mean as reward signal
+    bool advantage_normalize = false;    // divide advantage by running reward std
+    double reward_var_decay = 0.999;   // EMA decay for reward mean/variance tracking
+    double advantage_norm_eps = 1e-4;
     double initial_mu = 1.0;
     double loss_bin_size = 0.01;
     std::string table_model_path = "";

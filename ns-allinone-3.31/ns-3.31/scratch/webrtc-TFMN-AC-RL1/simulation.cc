@@ -4,12 +4,56 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <memory>
+#include <cstdlib>
+#include <cstring>
+#include <strings.h>
 
 namespace oscc {
 
 NS_LOG_COMPONENT_DEFINE("Simulation");
 
 static const float startTime = 0.001;
+
+static double EnvDouble(const char* name, double default_val) {
+    const char* value = std::getenv(name);
+    if (value == nullptr || value[0] == '\0') {
+        return default_val;
+    }
+    try {
+        return std::stod(value);
+    } catch (...) {
+        return default_val;
+    }
+}
+
+static bool EnvBool(const char* name, bool default_val = false) {
+    const char* value = std::getenv(name);
+    if (value == nullptr || value[0] == '\0') {
+        return default_val;
+    }
+    return std::strcmp(value, "1") == 0 || strcasecmp(value, "true") == 0
+        || strcasecmp(value, "yes") == 0;
+}
+
+static void ApplyBanditEnvConfig(MuLearnerConfig& config) {
+    config.learning_rate = EnvDouble("OSCC_BANDIT_LR", config.learning_rate);
+    config.learning_rate_min = EnvDouble("OSCC_BANDIT_LR_MIN", config.learning_rate_min);
+    config.learning_rate_decay = EnvDouble("OSCC_BANDIT_LR_DECAY", config.learning_rate_decay);
+    config.exploration_sigma = EnvDouble("OSCC_BANDIT_EXPLORATION_SIGMA", config.exploration_sigma);
+    config.exploration_sigma_min =
+        EnvDouble("OSCC_BANDIT_EXPLORATION_SIGMA_MIN", config.exploration_sigma_min);
+    config.exploration_decay = EnvDouble("OSCC_BANDIT_EXPLORATION_DECAY", config.exploration_decay);
+    config.baseline_decay = EnvDouble("OSCC_BANDIT_BASELINE_DECAY", config.baseline_decay);
+    config.grad_clip = EnvDouble("OSCC_BANDIT_GRAD_CLIP", config.grad_clip);
+    config.advantage_clip = EnvDouble("OSCC_BANDIT_ADVANTAGE_CLIP", config.advantage_clip);
+    config.reward_clip_max = EnvDouble("OSCC_BANDIT_REWARD_CLIP", config.reward_clip_max);
+    config.episode_smooth_reward =
+        EnvBool("OSCC_BANDIT_EPISODE_SMOOTH_REWARD", config.episode_smooth_reward);
+    config.advantage_normalize =
+        EnvBool("OSCC_BANDIT_ADVANTAGE_NORMALIZE", config.advantage_normalize);
+    config.reward_var_decay = EnvDouble("OSCC_BANDIT_REWARD_VAR_DECAY", config.reward_var_decay);
+    config.advantage_norm_eps = EnvDouble("OSCC_BANDIT_ADVANTAGE_NORM_EPS", config.advantage_norm_eps);
+}
 
 std::string GetTraceFolderName(const std::string& trace_file_path) {
     std::string path = trace_file_path;
@@ -484,6 +528,7 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
 #endif
             } else if (learner_type == "bandit") {
                 config.initial_mu = std::max(learner_mu_floor, std::min(learner_mu_ceil, bandwidth_scale_factor));
+                ApplyBanditEnvConfig(config);
                 auto bandit = std::make_unique<BanditMuLearner>(config);
                 if (!learner_mode) {
                     bandit->SetExplorationEnabled(false);

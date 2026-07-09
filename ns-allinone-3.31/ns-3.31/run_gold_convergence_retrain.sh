@@ -11,12 +11,13 @@ MODEL_DIR="${NS3_ROOT}/models"
 CHECKPOINT_DIR="${OUTPUT_DIR}/checkpoints"
 ARCHIVE_DIR="${OUTPUT_DIR}/archives"
 MODEL_NAME="${MODEL_NAME:-gold_convergence_bandit_theta.csv}"
-LOG="${OUTPUT_DIR}/gold_convergence_training.log"
+LOG="${LOG:-${OUTPUT_DIR}/gold_convergence_training.log}"
 SUMMARY="${OUTPUT_DIR}/gold_convergence_summary.csv"
 EPOCHS="${EPOCHS:-2}"
 EPOCH_OFFSET="${EPOCH_OFFSET:-0}"
 TRACE_START="${TRACE_START:-1}"
 TRACE_END="${TRACE_END:-20}"
+SKIP_TRACES="${SKIP_TRACES:-12}"
 TARGET_UPDATES="${TARGET_UPDATES:-0}"
 CONTINUE="${CONTINUE:-0}"
 RESUME_EPOCH="${RESUME_EPOCH:-1}"
@@ -38,6 +39,7 @@ cd "${NS3_ROOT}"
 
 if [[ "${CONTINUE}" != "1" ]]; then
   rm -f "${OUTPUT_DIR}/convergence_trace_summary.csv" "${OUTPUT_DIR}/convergence_reward_iterations.csv"
+  rm -f "${OUTPUT_DIR}/convergence_loss_iterations.csv"
   rm -f "${MODEL_DIR}/${MODEL_NAME}"
 fi
 
@@ -57,7 +59,7 @@ read_model_updates() {
     echo "Current updates: $(read_model_updates)"
   fi
   echo "Target updates: $(if [[ "${TARGET_UPDATES}" == "0" ]]; then echo "none (run all epochs)"; else echo "${TARGET_UPDATES}"; fi)"
-  echo "Traces: AItrans_${TRACE_START}.log .. AItrans_${TRACE_END}.log"
+  echo "Traces: AItrans_${TRACE_START}.log .. AItrans_${TRACE_END}.log (skip: ${SKIP_TRACES:-none})"
   echo "Epochs: ${EPOCHS}"
   echo "Model: ${MODEL_DIR}/${MODEL_NAME}"
   echo "Convergence logs: ${OUTPUT_DIR}/convergence_reward_iterations.csv"
@@ -83,12 +85,32 @@ should_skip_trace() {
   return 1
 }
 
+is_trace_excluded() {
+  local trace="$1"
+  if [[ -z "${SKIP_TRACES}" ]]; then
+    return 1
+  fi
+  local t
+  IFS=',' read -ra SKIP_LIST <<< "${SKIP_TRACES}"
+  for t in "${SKIP_LIST[@]}"; do
+    t="${t//[[:space:]]/}"
+    if [[ -n "${t}" && "${trace}" == "${t}" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 for epoch in $(seq $((EPOCH_OFFSET + 1)) "${EPOCHS}"); do
   run_idx=$((epoch - EPOCH_OFFSET))
   echo "" | tee -a "${LOG}"
   echo "########## Epoch ${epoch}/${EPOCHS} (run ${run_idx}/${EPOCHS}) started at $(date) ##########" | tee -a "${LOG}"
 
   for i in $(seq "${TRACE_START}" "${TRACE_END}"); do
+    if is_trace_excluded "${i}"; then
+      echo "Skipping trace AItrans_${i} (excluded via SKIP_TRACES=${SKIP_TRACES})" | tee -a "${LOG}"
+      continue
+    fi
     if should_skip_trace "${epoch}" "${i}"; then
       echo "Skipping epoch ${epoch} trace AItrans_${i} (already completed)" | tee -a "${LOG}"
       continue
@@ -117,13 +139,21 @@ for epoch in $(seq $((EPOCH_OFFSET + 1)) "${EPOCHS}"); do
 
     REWARD_CSV=$(ls -1 "${OUTPUT_DIR}/${INSTANCE}"*Frame-Rt-Reward.csv 2>/dev/null | head -1 || true)
     LEARNER_CSV=$(ls -1 "${OUTPUT_DIR}/${INSTANCE}"*learner_state.csv 2>/dev/null | head -1 || true)
+    TRACE_CSV=$(ls -1 "${OUTPUT_DIR}/${INSTANCE}"*learner_training_trace.csv 2>/dev/null | head -1 || true)
     END_UPDATES="$(read_model_updates)"
     FINISHED_AT="$(date '+%Y-%m-%d %H:%M:%S')"
 
     if [[ ${STATUS} -eq 0 && -n "${REWARD_CSV}" && -f "${REWARD_CSV}" ]]; then
       cp "${REWARD_CSV}" "${ARCHIVE_DIR}/epoch_${epoch}_trace_${i}_Frame-Rt-Reward.csv"
+      if [[ -n "${TRACE_CSV}" && -f "${TRACE_CSV}" ]]; then
+        cp "${TRACE_CSV}" "${ARCHIVE_DIR}/epoch_${epoch}_trace_${i}_learner_training_trace.csv"
+      fi
+      QOE_CSV=$(ls -1 "${OUTPUT_DIR}/${INSTANCE}"*OSCC_qoe.csv 2>/dev/null | head -1 || true)
+      if [[ -n "${QOE_CSV}" && -f "${QOE_CSV}" ]]; then
+        cp "${QOE_CSV}" "${ARCHIVE_DIR}/epoch_${epoch}_trace_${i}_OSCC_qoe.csv"
+      fi
       python3 "${NS3_ROOT}/Online_Training_results/append_convergence_log.py" \
-        "${epoch}" "${i}" "${START_UPDATES}" "${REWARD_CSV}" "${LEARNER_CSV}" >> "${LOG}" 2>&1 || {
+        "${epoch}" "${i}" "${START_UPDATES}" "${REWARD_CSV}" "${LEARNER_CSV}" "${TRACE_CSV}" >> "${LOG}" 2>&1 || {
         echo "WARNING: append_convergence_log failed for epoch ${epoch}" | tee -a "${LOG}"
       }
       STATUS_STR="success"
@@ -145,31 +175,35 @@ for epoch in $(seq $((EPOCH_OFFSET + 1)) "${EPOCHS}"); do
   fi
 done
 
+python3 "${NS3_ROOT}/Online_Training_results/export_clean_convergence_csv.py" \
+  --output-dir "${OUTPUT_DIR}" | tee -a "${LOG}"
+
 python3 "${NS3_ROOT}/Online_Training_results/plot_reward_convergence_mpafec.py" \
-  --iter-csv "${OUTPUT_DIR}/convergence_reward_iterations.csv" \
+  --iter-csv "${OUTPUT_DIR}/convergence_reward_iterations_clean.csv" \
   --out "${OUTPUT_DIR}/reward_convergence_GOLD_retrain.png" \
-  --title "图 4-x OSCC Bandit 组级奖励收敛曲线（收敛训练）" \
+  --title "图 4-x OSCC Bandit 组级奖励收敛曲线" \
   --label "OSCC-Bandit" \
-  --ma-window 3000 | tee -a "${LOG}"
+  --ma-window 3000 \
+  --no-clean | tee -a "${LOG}"
 
 python3 "${NS3_ROOT}/Online_Training_results/plot_reward_convergence_v2.py" \
-  --iter-csv "${OUTPUT_DIR}/convergence_reward_iterations.csv" \
+  --iter-csv "${OUTPUT_DIR}/convergence_reward_iterations_clean.csv" \
   --summary-csv "${OUTPUT_DIR}/convergence_trace_summary.csv" \
   --out "${OUTPUT_DIR}/reward_convergence_GOLD_multitrace_v2.png" \
   --title "OSCC Bandit 多 trace 收敛曲线" \
   --ma-window 3000 | tee -a "${LOG}"
 
-python3 "${NS3_ROOT}/Online_Training_results/rebuild_loss_from_reward.py" \
-  --reward-csv "${OUTPUT_DIR}/convergence_reward_iterations.csv" \
-  --out "${OUTPUT_DIR}/convergence_loss_iterations.csv" | tee -a "${LOG}"
-
 python3 "${NS3_ROOT}/Online_Training_results/plot_loss_convergence_mpafec.py" \
-  --loss-csv "${OUTPUT_DIR}/convergence_loss_iterations.csv" \
-  --out "${OUTPUT_DIR}/loss_convergence_GOLD.png" \
+  --loss-csv "${OUTPUT_DIR}/convergence_loss_iterations_clean.csv" \
+  --out "${OUTPUT_DIR}/loss_convergence_GOLD_real.png" \
   --title "图 4-x OSCC Bandit 在线训练损失收敛曲线" \
-  --ma-window 3000 | tee -a "${LOG}"
+  --ma-window 3000 \
+  --no-clean | tee -a "${LOG}"
+
+bash "${OUTPUT_DIR}/plot_gold_convergence.sh" | tee -a "${LOG}"
 
 echo "" | tee -a "${LOG}"
 echo "=== GOLD convergence retrain completed at $(date) ===" | tee -a "${LOG}"
 echo "Final model: ${MODEL_DIR}/${MODEL_NAME} (updates=$(read_model_updates))" | tee -a "${LOG}"
 echo "Plot: ${OUTPUT_DIR}/reward_convergence_GOLD_retrain.png" | tee -a "${LOG}"
+echo "Loss plot: ${OUTPUT_DIR}/loss_convergence_GOLD_real.png" | tee -a "${LOG}"

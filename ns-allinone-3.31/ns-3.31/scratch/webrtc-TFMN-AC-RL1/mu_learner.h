@@ -20,6 +20,8 @@ struct BanditTrainingStep {
     double abs_advantage = 0.0;
     double mu_pred = 1.0;
     double theta_norm = 0.0;
+    double delta_theta_norm = 0.0;  // ||theta_t - theta_{t-1}|| after update
+    double delta_mu = 0.0;          // |mu_pred_t - mu_pred_{t-1}|
 };
 
 // ============================================================================
@@ -66,6 +68,9 @@ public:
     double GetThetaNorm() const override;
     double GetBaseline() const override;
     
+    // End of simulation episode: reset per-episode buffers.
+    void EndEpisode();
+    
     // 获取配置（用于日志）
     const MuLearnerConfig& GetConfig() const { return config_; }
     
@@ -87,6 +92,11 @@ public:
     
 private:
     void TouchModelFile();
+    double ClipReward(double reward) const;
+    double EpisodeMeanReward() const;
+    void UpdateRewardStats(double raw_reward);
+    double NormalizeAdvantage(double advantage) const;
+    void ProcessExperience(const MuExperience& exp, double reward_signal);
     MuLearnerConfig config_;
     std::vector<double> theta_;
     double baseline_;
@@ -97,7 +107,14 @@ private:
     uint32_t update_count_;
     std::string model_path_;
     double last_surrogate_loss_ = 0.0;
+    double last_logged_mu_pred_ = 0.0;
+    bool has_last_logged_mu_pred_ = false;
     std::vector<BanditTrainingStep> training_trace_;
+    
+    std::vector<double> episode_rewards_;
+    double reward_run_mean_ = 0.0;
+    double reward_run_var_ = 1.0;
+    bool has_reward_stats_ = false;
     
     std::vector<MuExperience> pending_experiences_;
     std::mt19937 rng_;

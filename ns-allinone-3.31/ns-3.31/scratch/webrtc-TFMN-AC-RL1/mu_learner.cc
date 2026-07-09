@@ -646,6 +646,8 @@ BanditMuLearner::BanditMuLearner(const MuLearnerConfig& config)
     std::cout << "  learning_rate: " << config_.learning_rate << std::endl;
     std::cout << "  exploration_sigma: " << config_.exploration_sigma << std::endl;
     std::cout << "  baseline_decay: " << config_.baseline_decay << std::endl;
+    std::cout << "  episode_smooth_reward: " << (config_.episode_smooth_reward ? "yes" : "no") << std::endl;
+    std::cout << "  advantage_normalize: " << (config_.advantage_normalize ? "yes" : "no") << std::endl;
     if (!model_path_.empty()) {
         std::cout << "  model_path: " << model_path_ << std::endl;
     }
@@ -679,76 +681,159 @@ void BanditMuLearner::Observe(const MuExperience& exp) {
     pending_experiences_.push_back(exp);
 }
 
+double BanditMuLearner::ClipReward(double reward) const {
+    if (config_.reward_clip_max > 0.0) {
+        return std::max(-config_.reward_clip_max,
+                        std::min(config_.reward_clip_max, reward));
+    }
+    return reward;
+}
+
+double BanditMuLearner::EpisodeMeanReward() const {
+    if (episode_rewards_.empty()) {
+        return 0.0;
+    }
+    double sum = 0.0;
+    for (double r : episode_rewards_) {
+        sum += r;
+    }
+    return sum / static_cast<double>(episode_rewards_.size());
+}
+
+void BanditMuLearner::UpdateRewardStats(double raw_reward) {
+    if (!config_.advantage_normalize) {
+        return;
+    }
+    const double decay = config_.reward_var_decay;
+    if (!has_reward_stats_) {
+        reward_run_mean_ = raw_reward;
+        reward_run_var_ = 1.0;
+        has_reward_stats_ = true;
+        return;
+    }
+    const double delta = raw_reward - reward_run_mean_;
+    reward_run_mean_ = decay * reward_run_mean_ + (1.0 - decay) * raw_reward;
+    const double delta2 = raw_reward - reward_run_mean_;
+    reward_run_var_ = decay * reward_run_var_ + (1.0 - decay) * delta * delta2;
+    reward_run_var_ = std::max(reward_run_var_, config_.advantage_norm_eps);
+}
+
+double BanditMuLearner::NormalizeAdvantage(double advantage) const {
+    if (!config_.advantage_normalize) {
+        return advantage;
+    }
+    return advantage / std::sqrt(reward_run_var_ + config_.advantage_norm_eps);
+}
+
+void BanditMuLearner::ProcessExperience(const MuExperience& exp, double reward_signal) {
+    UpdateRewardStats(reward_signal);
+
+    baseline_ = config_.baseline_decay * baseline_
+                + (1.0 - config_.baseline_decay) * reward_signal;
+
+    double advantage = NormalizeAdvantage(reward_signal - baseline_);
+    if (config_.advantage_clip > 0.0) {
+        advantage = std::max(-config_.advantage_clip,
+                             std::min(config_.advantage_clip, advantage));
+    }
+
+    const std::vector<double> features = MuStateFeatures(exp.state, config_);
+    const double y = DotFeatures(theta_, features);
+    const double sigmoid_y = 1.0 / (1.0 + std::exp(-y));
+    const double sigmoid_grad = sigmoid_y * (1.0 - sigmoid_y);
+    const double scale = (config_.mu_max - config_.mu_min) * sigmoid_grad;
+
+    std::vector<double> grad(kBanditFeatureDim, 0.0);
+    for (size_t i = 0; i < kBanditFeatureDim; ++i) {
+        grad[i] = scale * features[i];
+    }
+
+    double grad_norm = 0.0;
+    for (double g : grad) {
+        grad_norm += g * g;
+    }
+    grad_norm = std::sqrt(grad_norm);
+    if (grad_norm > config_.grad_clip) {
+        const double clip_scale = config_.grad_clip / grad_norm;
+        for (auto& g : grad) {
+            g *= clip_scale;
+        }
+    }
+
+    const double mu_pred =
+        config_.mu_min + (config_.mu_max - config_.mu_min) * sigmoid_y;
+    const double surrogate_loss = -advantage * mu_pred;
+    last_surrogate_loss_ = surrogate_loss;
+
+    const std::vector<double> theta_before = theta_;
+    double theta_norm_sq = 0.0;
+    for (double t : theta_before) {
+        theta_norm_sq += t * t;
+    }
+    BanditTrainingStep step;
+    step.update = update_count_ + 1;
+    step.reward = reward_signal;
+    step.baseline = baseline_;
+    step.advantage = advantage;
+    step.surrogate_loss = surrogate_loss;
+    step.abs_advantage = std::abs(advantage);
+    step.mu_pred = mu_pred;
+    step.theta_norm = std::sqrt(theta_norm_sq);
+    step.delta_mu = has_last_logged_mu_pred_
+                        ? std::abs(mu_pred - last_logged_mu_pred_)
+                        : 0.0;
+
+    for (size_t i = 0; i < kBanditFeatureDim; ++i) {
+        theta_[i] += config_.learning_rate * advantage * grad[i];
+    }
+
+    double delta_sq = 0.0;
+    for (size_t i = 0; i < kBanditFeatureDim; ++i) {
+        const double d = theta_[i] - theta_before[i];
+        delta_sq += d * d;
+    }
+    step.delta_theta_norm = std::sqrt(delta_sq);
+    training_trace_.push_back(step);
+    last_logged_mu_pred_ = mu_pred;
+    has_last_logged_mu_pred_ = true;
+
+    update_count_++;
+
+    if (config_.learning_rate_decay > 0.0 && config_.learning_rate_decay < 1.0) {
+        config_.learning_rate =
+            std::max(config_.learning_rate_min, config_.learning_rate * config_.learning_rate_decay);
+    }
+    if (config_.exploration_decay > 0.0 && config_.exploration_decay < 1.0 &&
+        config_.exploration_sigma > config_.exploration_sigma_min) {
+        config_.exploration_sigma =
+            std::max(config_.exploration_sigma_min,
+                     config_.exploration_sigma * config_.exploration_decay);
+    }
+
+    NS_LOG_DEBUG("BanditMuLearner update: reward=" << reward_signal
+                << ", baseline=" << baseline_ << ", advantage=" << advantage);
+}
+
 void BanditMuLearner::MaybeUpdate() {
     if (pending_experiences_.empty()) {
         return;
     }
-    
-    // 处理所有待处理的经验
+
     for (const auto& exp : pending_experiences_) {
-        // 更新 baseline（EMA）
-        baseline_ = config_.baseline_decay * baseline_ + (1.0 - config_.baseline_decay) * exp.reward;
-        
-        // 计算 advantage（reward - baseline）
-        double advantage = exp.reward - baseline_;
-        
-        const std::vector<double> features = MuStateFeatures(exp.state, config_);
-        const double y = DotFeatures(theta_, features);
-        const double sigmoid_y = 1.0 / (1.0 + std::exp(-y));
-        const double sigmoid_grad = sigmoid_y * (1.0 - sigmoid_y);
-        const double scale = (config_.mu_max - config_.mu_min) * sigmoid_grad;
-        
-        std::vector<double> grad(kBanditFeatureDim, 0.0);
-        for (size_t i = 0; i < kBanditFeatureDim; ++i) {
-            grad[i] = scale * features[i];
-        }
-        
-        double grad_norm = 0.0;
-        for (double g : grad) {
-            grad_norm += g * g;
-        }
-        grad_norm = std::sqrt(grad_norm);
-        if (grad_norm > config_.grad_clip) {
-            double clip_scale = config_.grad_clip / grad_norm;
-            for (auto& g : grad) {
-                g *= clip_scale;
-            }
-        }
-
-        const double mu_pred =
-            config_.mu_min + (config_.mu_max - config_.mu_min) * sigmoid_y;
-        const double surrogate_loss = -advantage * mu_pred;
-        last_surrogate_loss_ = surrogate_loss;
-
-        double theta_norm_sq = 0.0;
-        for (double t : theta_) {
-            theta_norm_sq += t * t;
-        }
-        BanditTrainingStep step;
-        step.update = update_count_ + 1;
-        step.reward = exp.reward;
-        step.baseline = baseline_;
-        step.advantage = advantage;
-        step.surrogate_loss = surrogate_loss;
-        step.abs_advantage = std::abs(advantage);
-        step.mu_pred = mu_pred;
-        step.theta_norm = std::sqrt(theta_norm_sq);
-        training_trace_.push_back(step);
-        
-        // 更新 theta
-        for (size_t i = 0; i < kBanditFeatureDim; ++i) {
-            theta_[i] += config_.learning_rate * advantage * grad[i];
-        }
-        
-        update_count_++;
-        
-        NS_LOG_DEBUG("BanditMuLearner update: reward=" << exp.reward 
-                    << ", baseline=" << baseline_ << ", advantage=" << advantage
-                    << ", theta=[" << theta_[0] << "," << theta_[1] << "," << theta_[2] << "]");
+        const double raw_reward = ClipReward(exp.reward);
+        episode_rewards_.push_back(raw_reward);
+        const double reward_signal = config_.episode_smooth_reward
+                                         ? EpisodeMeanReward()
+                                         : raw_reward;
+        ProcessExperience(exp, reward_signal);
     }
-    
+
     pending_experiences_.clear();
     TouchModelFile();
+}
+
+void BanditMuLearner::EndEpisode() {
+    episode_rewards_.clear();
 }
 
 void BanditMuLearner::TouchModelFile() {
@@ -793,7 +878,8 @@ bool BanditMuLearner::OutputTrainingTraceCsv(const std::string& filename) const 
     }
     file << "# BanditMuLearner per-update training trace\n";
     file << "# surrogate_loss = -advantage * mu_pred (policy-gradient surrogate)\n";
-    file << "update,reward,baseline,advantage,surrogate_loss,abs_advantage,mu_pred,theta_norm\n";
+    file << "# delta_theta_norm = ||theta_t - theta_{t-1}|| after each update\n";
+    file << "update,reward,baseline,advantage,surrogate_loss,abs_advantage,mu_pred,theta_norm,delta_theta_norm,delta_mu\n";
     for (const auto& step : training_trace_) {
         file << step.update << ","
              << step.reward << ","
@@ -802,7 +888,9 @@ bool BanditMuLearner::OutputTrainingTraceCsv(const std::string& filename) const 
              << step.surrogate_loss << ","
              << step.abs_advantage << ","
              << step.mu_pred << ","
-             << step.theta_norm << "\n";
+             << step.theta_norm << ","
+             << step.delta_theta_norm << ","
+             << step.delta_mu << "\n";
     }
     file.close();
     std::cout << "[BanditMuLearner] Saved training trace (" << training_trace_.size()

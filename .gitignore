@@ -1,6 +1,11 @@
 ns-allinone-3.31/ns-3.31/build
 ns-allinone-3.31/ns-3.31/trace_results
 ns-allinone-3.31/ns-3.31/.*esults
+ns-allinone-3.31/ns-3.31/GOLD_Training_results/
+ns-allinone-3.31/ns-3.31/Rt_demo_results/
+ns-allinone-3.31/ns-3.31/Ablation_trace_results/
+ns-allinone-3.31/ns-3.31/Ablation_trace_results_N/
+ns-allinone-3.31/ns-3.31/models/
 webrtc-header-lib/*
 ns-allinone-3.31/ns-3.31/.waf*
 ns-allinone-3.31/ns-3.31/__pycache__

@@ -179,7 +179,7 @@ int main(int argc, char* argv[]) {
     std::string trace_file("");
     std::string frame_weight("1280");
     std::string frame_height("720");
-    std::string max_bandwidth("10");
+    std::string max_bandwidth("5");
     std::string loss_rate("0.01");
     std::string folder("trace_results");
     std::string bandwidth_scale("1.0");
