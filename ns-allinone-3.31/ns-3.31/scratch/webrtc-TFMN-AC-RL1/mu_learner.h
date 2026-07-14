@@ -146,6 +146,10 @@ public:
     uint32_t GetUpdateCount() const { return update_count_; }
     const std::string& GetModelPath() const { return model_path_; }
 
+    void SetExplorationEnabled(bool enabled) {
+        config_.exploration_enabled = enabled;
+    }
+
     TableKey MakeKey(const MuState& state) const;
     static double LossFromBin(uint32_t loss_bin, double loss_bin_size);
     void OutputTableCsv(const std::string& filename) const;
@@ -175,6 +179,7 @@ private:
     bool matrix_seed_mode_;
     uint32_t max_rt_in_table_;
     std::vector<MuExperience> pending_experiences_;
+    std::mt19937 rng_;
 };
 
 } // namespace oscc

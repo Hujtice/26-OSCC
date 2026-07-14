@@ -125,6 +125,38 @@ def load_training_dirs(dirs: list[Path], prefixes: list[str]) -> list[tuple[int,
     return all_rows
 
 
+def load_reward_only_dirs(dirs: list[Path], prefixes: list[str]) -> list[tuple[int, int, float, float, float]]:
+    """Load Rt-group rewards from Frame-Rt-Reward.csv when learner trace is unavailable."""
+    all_rows: list[tuple[int, int, float, float, float]] = []
+    global_it = 1
+    for data_dir, prefix in zip(dirs, prefixes):
+        pattern = re.compile(rf"{re.escape(prefix)}_ep\d+_.*Frame-Rt-Reward\.csv$")
+        for reward_path in sorted(data_dir.glob(f"{prefix}_ep*_Frame-Rt-Reward.csv")):
+            if not pattern.search(reward_path.name):
+                continue
+            with reward_path.open(newline="") as f:
+                for line in f:
+                    if line.startswith("#") or line.startswith("frame"):
+                        continue
+                    parts = line.strip().split(",")
+                    all_rows.append((global_it, int(parts[1]), float(parts[4]), float("nan"), float("nan")))
+                    global_it += 1
+    return all_rows
+
+
+def select_rts_from_episode_means(
+    v2_dir: Path,
+    phase2_dir: Path,
+    v2_prefix: str,
+    phase2_prefix: str,
+    rt_order: list[int] | None = None,
+) -> list[int]:
+    v2 = load_episode_means_by_rt(v2_dir, v2_prefix, "P1")
+    p2 = load_episode_means_by_rt(phase2_dir, phase2_prefix, "P2")
+    order = rt_order if rt_order is not None else DEFAULT_RT_ORDER
+    return [rt for rt in order if rt in v2 or rt in p2]
+
+
 def group_by_rt(rows: list[tuple[int, int, float, float, float]]) -> dict[int, list[tuple[int, float, float, float]]]:
     grouped: dict[int, list[tuple[int, float, float, float]]] = defaultdict(list)
     for it, rt, rw, aa, loss in rows:
@@ -267,6 +299,39 @@ def load_episode_means_by_rt(
     return out
 
 
+def compute_p1_best(
+    phase1_ys: list[float],
+    mode: str,
+    late_window: int,
+    phase1_eps: list[int] | None = None,
+    ep_trace: dict[int, int] | None = None,
+    freeze_trace: int = -1,
+) -> float:
+    if not phase1_ys:
+        return float("nan")
+    if mode == "p95":
+        return float(np.percentile(phase1_ys, 95))
+    if mode == "late":
+        w = max(1, min(late_window, len(phase1_ys)))
+        return float(max(phase1_ys[-w:]))
+    if mode == "same_trace":
+        if not phase1_eps or ep_trace is None or freeze_trace < 0:
+            return float(max(phase1_ys))
+        kept = [y for e, y in zip(phase1_eps, phase1_ys) if ep_trace.get(e) == freeze_trace]
+        return float(max(kept)) if kept else float(max(phase1_ys))
+    return float(max(phase1_ys))
+
+
+def _episode_trace_map(v2_dir: Path, v2_prefix: str) -> dict[int, int]:
+    pattern = re.compile(rf"{re.escape(v2_prefix)}_ep(\d+)_.*AItrans_(\d+)")
+    out: dict[int, int] = {}
+    for reward_path in sorted(v2_dir.glob(f"{v2_prefix}_ep*_Frame-Rt-Reward.csv")):
+        m = pattern.search(reward_path.name)
+        if m:
+            out[int(m.group(1))] = int(m.group(2))
+    return out
+
+
 def plot_rt_episode_mean_convergence(
     v2_dir: Path,
     phase2_dir: Path,
@@ -274,24 +339,37 @@ def plot_rt_episode_mean_convergence(
     phase2_prefix: str,
     rts: list[int],
     out_path: Path,
+    p1_best_mode: str = "max",
+    p1_late_window: int = 15,
+    p1_freeze_trace: int = -1,
 ) -> None:
     v2 = load_episode_means_by_rt(v2_dir, v2_prefix, "P1")
     p2 = load_episode_means_by_rt(phase2_dir, phase2_prefix, "P2")
+    ep_trace = _episode_trace_map(v2_dir, v2_prefix) if p1_best_mode == "same_trace" else {}
 
     ncols = 3
     nrows = (len(rts) + ncols - 1) // ncols
     fig, axes = plt.subplots(nrows, ncols, figsize=(16, 5.5 * nrows), squeeze=False)
+    if p1_best_mode == "late":
+        mode_tag = f"late{p1_late_window}"
+    elif p1_best_mode == "same_trace":
+        mode_tag = f"sameT{p1_freeze_trace}"
+    else:
+        mode_tag = p1_best_mode
 
     for i, rt in enumerate(rts):
         row, col = i // ncols, i % ncols
         ax = axes[row][col]
         xs: list[int] = []
         ys: list[float] = []
+        p1_eps: list[int] = []
         ep_no = 1
-        for _, mean, _ in v2.get(rt, []):
+        for ep_id, mean, _ in v2.get(rt, []):
             xs.append(ep_no)
             ys.append(mean)
+            p1_eps.append(ep_id)
             ep_no += 1
+        n_p1 = len(v2.get(rt, []))
         for _, mean, _ in p2.get(rt, []):
             xs.append(ep_no)
             ys.append(mean)
@@ -300,12 +378,22 @@ def plot_rt_episode_mean_convergence(
             ax.set_visible(False)
             continue
 
-        ax.plot(xs, ys, "o-", color="#2171b5", linewidth=LINE_WIDTH, markersize=MARKER_SIZE)
+        p1_ys = ys[:n_p1] if n_p1 else ys
+        p1_best = compute_p1_best(
+            p1_ys, p1_best_mode, p1_late_window,
+            phase1_eps=p1_eps, ep_trace=ep_trace, freeze_trace=p1_freeze_trace,
+        )
+        ax.axhline(p1_best, color="#e6550d", linestyle="--", linewidth=1.5,
+                   label=f"P1 {mode_tag}={p1_best:.2f}")
+        ax.plot(xs, ys, "o-", color="#2171b5", linewidth=LINE_WIDTH, markersize=MARKER_SIZE,
+                label="Episode mean")
         style_panel_axis(
             ax, row=row, col=col, nrows=nrows, ncols=ncols, rt=rt,
             xlabel="Episode index", ylabel="Episode-mean reward",
         )
         ax.grid(True, linestyle="--", alpha=0.35)
+        if i == 0:
+            ax.legend(fontsize=LEGEND_SIZE, loc="best")
 
     for j in range(len(rts), nrows * ncols):
         axes[j // ncols][j % ncols].axis("off")
@@ -340,8 +428,9 @@ def plot_phase2_only_ma(
             continue
         y = np.array([v[1] if value_idx == 1 else v[2] if value_idx == 2 else v[3] for v in seg], dtype=float)
         occ = np.arange(1, len(y) + 1)
-        ma = moving_average(y, ma_window)
-        mx = occ[ma_window - 1 : ma_window - 1 + len(ma)]
+        eff_w = max(1, min(ma_window, len(y)))
+        ma = moving_average(y, eff_w)
+        mx = occ[eff_w - 1 : eff_w - 1 + len(ma)]
         ax.plot(mx, ma, color="#08519c", linewidth=LINE_WIDTH, label=f"MA-{ma_window}")
         style_panel_axis(
             ax, row=row, col=col, nrows=nrows, ncols=ncols, rt=rt,
@@ -552,6 +641,17 @@ def plot_rt_phase2_progress_panels(
     plt.close(fig)
 
 
+def _trace_value_from_parts(parts: list[str], value_idx: int) -> float:
+    """Map grouped value_idx to learner_training_trace.csv columns."""
+    if value_idx == 2:
+        return float(parts[5])  # abs_advantage
+    if value_idx == 3:
+        return abs(float(parts[4]))  # |surrogate_loss|
+    if value_idx == 4:
+        return float(parts[8])  # delta_theta_norm
+    raise ValueError(f"unsupported trace value_idx={value_idx}")
+
+
 def plot_rt_episode_metric_convergence(
     v2_dir: Path,
     phase2_dir: Path,
@@ -563,8 +663,9 @@ def plot_rt_episode_metric_convergence(
     ylabel: str,
     title: str,
     out_path: Path,
+    logy: bool = False,
 ) -> None:
-    """Episode-mean curves for reward (idx=1), |A| (2), or |loss| (3)."""
+    """Episode-mean curves for |A| (2), |loss| (3), or |Δθ| (4)."""
     def episode_means_from_grouped(data_dir: Path, prefix: str) -> dict[int, list[float]]:
         pattern = re.compile(rf"{re.escape(prefix)}_ep(\d+)_.*Frame-Rt-Reward\.csv$")
         out: dict[int, list[float]] = defaultdict(list)
@@ -574,6 +675,8 @@ def plot_rt_episode_metric_convergence(
             trace_path = reward_path.with_name(
                 reward_path.name.replace("Frame-Rt-Reward.csv", "learner_training_trace.csv")
             )
+            if not trace_path.is_file():
+                continue
             by_rt: dict[int, list[float]] = defaultdict(list)
             rewards: list[int] = []
             with reward_path.open(newline="") as f:
@@ -588,10 +691,7 @@ def plot_rt_episode_metric_convergence(
                     if line.startswith("#") or line.startswith("update"):
                         continue
                     parts = line.strip().split(",")
-                    if value_idx == 2:
-                        trace_vals.append(float(parts[5]))
-                    else:
-                        trace_vals.append(abs(float(parts[4])))
+                    trace_vals.append(_trace_value_from_parts(parts, value_idx))
             n = min(len(rewards), len(trace_vals))
             for i in range(n):
                 by_rt[rewards[i]].append(trace_vals[i])
@@ -623,12 +723,15 @@ def plot_rt_episode_metric_convergence(
         if not ys:
             ax.set_visible(False)
             continue
-        ax.plot(xs, ys, "o-", color="#2171b5", linewidth=LINE_WIDTH, markersize=MARKER_SIZE)
+        plot_ys = [max(y, 1e-12) for y in ys] if logy else ys
+        ax.plot(xs, plot_ys, "o-", color="#2171b5", linewidth=LINE_WIDTH, markersize=MARKER_SIZE)
         style_panel_axis(
             ax, row=row, col=col, nrows=nrows, ncols=ncols, rt=rt,
             xlabel="Episode index", ylabel=ylabel,
         )
         ax.grid(True, linestyle="--", alpha=0.35)
+        if logy:
+            ax.set_yscale("log")
 
     for j in range(len(rts), nrows * ncols):
         axes[j // ncols][j % ncols].axis("off")
@@ -721,12 +824,38 @@ def main() -> None:
     parser.add_argument("--ma-window", type=int, default=3000)
     parser.add_argument("--top-rts", type=int, default=6)
     parser.add_argument("--progress-bins", type=int, default=20)
+    parser.add_argument(
+        "--reward-only",
+        action="store_true",
+        help="Use Frame-Rt-Reward.csv only (for TableMuLearner without learner_training_trace)",
+    )
+    parser.add_argument(
+        "--p1-best-mode",
+        type=str,
+        default="max",
+        choices=["max", "late", "p95", "same_trace"],
+        help="Orange P1 reference: global max / late window / P95 / same_trace",
+    )
+    parser.add_argument("--p1-late-window", type=int, default=15)
+    parser.add_argument(
+        "--p1-freeze-trace",
+        type=int,
+        default=-1,
+        help="Trace id when --p1-best-mode=same_trace",
+    )
     args = parser.parse_args()
 
     out_dir = args.output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    rows = load_training_dirs([args.v2_dir, args.phase2_dir], [args.v2_prefix, args.phase2_prefix])
+    rows = (
+        load_reward_only_dirs([args.v2_dir, args.phase2_dir], [args.v2_prefix, args.phase2_prefix])
+        if args.reward_only
+        else load_training_dirs([args.v2_dir, args.phase2_dir], [args.v2_prefix, args.phase2_prefix])
+    )
+    if not rows and not args.reward_only:
+        rows = load_reward_only_dirs([args.v2_dir, args.phase2_dir], [args.v2_prefix, args.phase2_prefix])
+        args.reward_only = True
     if not rows:
         raise SystemExit("No Rt-group training data found.")
 
@@ -734,28 +863,36 @@ def main() -> None:
     summary = summarize_rt(grouped, args.phase_boundary)
     write_summary_csv(out_dir / "rt_group_convergence_summary.csv", summary)
 
-    rts = select_plot_rts(grouped)
+    rts = (
+        select_rts_from_episode_means(args.v2_dir, args.phase2_dir, args.v2_prefix, args.phase2_prefix)
+        if args.reward_only
+        else select_plot_rts(grouped)
+    )
     plot_rt_panels(
         grouped, rts, args.phase_boundary, args.ma_window,
         value_idx=1, ylabel="Rt-group reward",
         title=f"Per-Rt reward convergence (MA-{args.ma_window}, same-Rt samples)",
         out_path=out_dir / "rt_group_reward_convergence.png",
     )
-    plot_rt_panels(
-        grouped, rts, args.phase_boundary, args.ma_window,
-        value_idx=2, ylabel="|Advantage|",
-        title=f"Per-Rt |A| convergence (MA-{args.ma_window}, same-Rt samples)",
-        out_path=out_dir / "rt_group_advantage_convergence.png",
-    )
-    plot_rt_panels(
-        grouped, rts, args.phase_boundary, args.ma_window,
-        value_idx=3, ylabel="|surrogate loss|",
-        title=f"Per-Rt |loss| convergence (MA-{args.ma_window}, same-Rt samples)",
-        out_path=out_dir / "rt_group_loss_convergence.png", logy=True,
-    )
+    if not args.reward_only:
+        plot_rt_panels(
+            grouped, rts, args.phase_boundary, args.ma_window,
+            value_idx=2, ylabel="|Advantage|",
+            title=f"Per-Rt |A| convergence (MA-{args.ma_window}, same-Rt samples)",
+            out_path=out_dir / "rt_group_advantage_convergence.png",
+        )
+        plot_rt_panels(
+            grouped, rts, args.phase_boundary, args.ma_window,
+            value_idx=3, ylabel="|surrogate loss|",
+            title=f"Per-Rt |loss| convergence (MA-{args.ma_window}, same-Rt samples)",
+            out_path=out_dir / "rt_group_loss_convergence.png", logy=True,
+        )
     plot_rt_episode_mean_convergence(
         args.v2_dir, args.phase2_dir, args.v2_prefix, args.phase2_prefix, rts,
         out_dir / "rt_group_episode_mean_convergence.png",
+        p1_best_mode=args.p1_best_mode,
+        p1_late_window=args.p1_late_window,
+        p1_freeze_trace=args.p1_freeze_trace,
     )
     plot_phase2_only_ma(
         grouped, rts, args.phase_boundary, args.ma_window,
@@ -763,50 +900,58 @@ def main() -> None:
         title=f"Phase 2 only: per-Rt reward (MA-{args.ma_window}, occurrence index)",
         out_path=out_dir / "rt_group_phase2_reward_ma.png",
     )
-    plot_phase2_only_ma(
-        grouped, rts, args.phase_boundary, args.ma_window,
-        value_idx=2, ylabel="|Advantage|",
-        title=f"Phase 2 only: per-Rt |A| (MA-{args.ma_window}, occurrence index)",
-        out_path=out_dir / "rt_group_phase2_advantage_ma.png",
-    )
-    plot_phase2_only_ma(
-        grouped, rts, args.phase_boundary, args.ma_window,
-        value_idx=3, ylabel="|surrogate loss|",
-        title=f"Phase 2 only: per-Rt |loss| (MA-{args.ma_window}, occurrence index)",
-        out_path=out_dir / "rt_group_phase2_loss_ma.png",
-    )
-    plot_rt_episode_metric_convergence(
-        args.v2_dir, args.phase2_dir, args.v2_prefix, args.phase2_prefix, grouped, rts,
-        value_idx=2, ylabel="Episode-mean |A|",
-        title="Per-Rt |A| via episode means (Phase 2 = flat platform)",
-        out_path=out_dir / "rt_group_episode_mean_advantage.png",
-    )
-    plot_rt_episode_metric_convergence(
-        args.v2_dir, args.phase2_dir, args.v2_prefix, args.phase2_prefix, grouped, rts,
-        value_idx=3, ylabel="Episode-mean |loss|",
-        title="Per-Rt |loss| via episode means (Phase 2 = flat platform)",
-        out_path=out_dir / "rt_group_episode_mean_loss.png",
-    )
+    if not args.reward_only:
+        plot_phase2_only_ma(
+            grouped, rts, args.phase_boundary, args.ma_window,
+            value_idx=2, ylabel="|Advantage|",
+            title=f"Phase 2 only: per-Rt |A| (MA-{args.ma_window}, occurrence index)",
+            out_path=out_dir / "rt_group_phase2_advantage_ma.png",
+        )
+        plot_phase2_only_ma(
+            grouped, rts, args.phase_boundary, args.ma_window,
+            value_idx=3, ylabel="|surrogate loss|",
+            title=f"Phase 2 only: per-Rt |loss| (MA-{args.ma_window}, occurrence index)",
+            out_path=out_dir / "rt_group_phase2_loss_ma.png",
+        )
+        plot_rt_episode_metric_convergence(
+            args.v2_dir, args.phase2_dir, args.v2_prefix, args.phase2_prefix, grouped, rts,
+            value_idx=2, ylabel="Episode-mean |A|",
+            title="Per-Rt |A| via episode means (Phase 2 = flat platform)",
+            out_path=out_dir / "rt_group_episode_mean_advantage.png",
+        )
+        plot_rt_episode_metric_convergence(
+            args.v2_dir, args.phase2_dir, args.v2_prefix, args.phase2_prefix, grouped, rts,
+            value_idx=3, ylabel="Episode-mean |loss|",
+            title="Per-Rt |loss| via episode means (Phase 2 = flat platform)",
+            out_path=out_dir / "rt_group_episode_mean_loss.png",
+        )
+        plot_rt_episode_metric_convergence(
+            args.v2_dir, args.phase2_dir, args.v2_prefix, args.phase2_prefix, grouped, rts,
+            value_idx=4, ylabel=r"Episode-mean $||\Delta\theta||$",
+            title="Per-Rt ||Δθ|| via episode means (Phase 2 → frozen policy)",
+            out_path=out_dir / "rt_group_episode_mean_delta_theta.png",
+            logy=True,
+        )
 
-    p2_episodes = load_phase2_episode_series(args.phase2_dir, args.phase2_prefix)
-    bucket_stats = compute_progress_bucket_stats(p2_episodes, rts, n_bins=args.progress_bins)
-    write_progress_bucket_csv(out_dir / "rt_group_phase2_progress_buckets.csv", bucket_stats, args.progress_bins)
-    plot_rt_phase2_progress_panels(bucket_stats, rts, out_dir / "rt_group_phase2_progress_reward_panels.png")
-    plot_rt_phase2_progress_buckets(
-        bucket_stats, rts, metric="reward", ylabel="Mean Rt-group reward",
-        title="Phase 2: reward vs episode progress (Rt-bucketed, 10-ep avg)",
-        out_path=out_dir / "rt_group_phase2_progress_reward.png",
-    )
-    plot_rt_phase2_progress_buckets(
-        bucket_stats, rts, metric="aa", ylabel="Mean |Advantage|",
-        title="Phase 2: |A| vs episode progress (Rt-bucketed, 10-ep avg)",
-        out_path=out_dir / "rt_group_phase2_progress_advantage.png",
-    )
-    plot_rt_phase2_progress_buckets(
-        bucket_stats, rts, metric="loss", ylabel="Mean |surrogate loss|",
-        title="Phase 2: |loss| vs episode progress (Rt-bucketed, 10-ep avg)",
-        out_path=out_dir / "rt_group_phase2_progress_loss.png",
-    )
+        p2_episodes = load_phase2_episode_series(args.phase2_dir, args.phase2_prefix)
+        bucket_stats = compute_progress_bucket_stats(p2_episodes, rts, n_bins=args.progress_bins)
+        write_progress_bucket_csv(out_dir / "rt_group_phase2_progress_buckets.csv", bucket_stats, args.progress_bins)
+        plot_rt_phase2_progress_panels(bucket_stats, rts, out_dir / "rt_group_phase2_progress_reward_panels.png")
+        plot_rt_phase2_progress_buckets(
+            bucket_stats, rts, metric="reward", ylabel="Mean Rt-group reward",
+            title="Phase 2: reward vs episode progress (Rt-bucketed, 10-ep avg)",
+            out_path=out_dir / "rt_group_phase2_progress_reward.png",
+        )
+        plot_rt_phase2_progress_buckets(
+            bucket_stats, rts, metric="aa", ylabel="Mean |Advantage|",
+            title="Phase 2: |A| vs episode progress (Rt-bucketed, 10-ep avg)",
+            out_path=out_dir / "rt_group_phase2_progress_advantage.png",
+        )
+        plot_rt_phase2_progress_buckets(
+            bucket_stats, rts, metric="loss", ylabel="Mean |surrogate loss|",
+            title="Phase 2: |loss| vs episode progress (Rt-bucketed, 10-ep avg)",
+            out_path=out_dir / "rt_group_phase2_progress_loss.png",
+        )
 
     plot_early_late_bars(summary, out_dir / "rt_group_early_late_reward.png")
     plot_phase2_repeatability(
@@ -836,8 +981,11 @@ def main() -> None:
     print(f"Loaded {len(rows)} Rt-group samples across {len(grouped)} Rt buckets")
     print(f"Saved summary -> {out_dir / 'rt_group_convergence_summary.csv'}")
     print(f"Saved progress buckets -> {out_dir / 'rt_group_phase2_progress_buckets.csv'}")
-    print(f"Saved plots -> reward/|A|/loss episode means + phase2 progress buckets")
-    print(f"|A| decreased in late training for {adv_improved}/{len(summary)} Rt buckets")
+    if args.reward_only:
+        print("Reward-only mode: skipped trace-dependent |A|/|loss|/|Δθ| plots")
+    else:
+        print(f"Saved plots -> reward/|A|/loss/|Δθ| episode means + phase2 progress buckets")
+        print(f"|A| decreased in late training for {adv_improved}/{len(summary)} Rt buckets")
 
 
 if __name__ == "__main__":

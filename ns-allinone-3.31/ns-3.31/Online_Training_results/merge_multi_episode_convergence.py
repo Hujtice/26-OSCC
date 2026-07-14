@@ -109,6 +109,7 @@ def main() -> None:
     policy_rows: list[dict[str, object]] = []
     qoe_rows: list[dict[str, object]] = []
     all_rewards: list[float] = []
+    iter_offset = 0
 
     for ep, reward_path, trace_path, qoe_path in episodes:
         rewards = load_rewards(reward_path)
@@ -120,7 +121,7 @@ def main() -> None:
             )
         n = min(len(rewards), len(trace)) if trace else len(rewards)
         for idx in range(n):
-            iteration = int(trace[idx]["iteration"]) if trace else idx + 1
+            iteration = int(trace[idx]["iteration"]) if trace else iter_offset + idx + 1
             reward_val = float(trace[idx]["reward"]) if trace else rewards[idx]
             reward_rows.append(
                 {
@@ -168,9 +169,42 @@ def main() -> None:
                     }
                 )
         print(f"ep{ep}: rewards={n} trace={'yes' if trace else 'no'} qoe={'yes' if qoe_path else 'no'}")
+        if not trace:
+            iter_offset += n
 
     if not reward_rows:
         raise SystemExit("No reward rows merged")
+
+    if not loss_rows:
+        beta = 0.95
+        baseline = float(reward_rows[0]["avg_reward"])
+        for row in reward_rows:
+            reward_val = float(row["avg_reward"])
+            baseline = beta * baseline + (1.0 - beta) * reward_val
+            advantage = reward_val - baseline
+            iteration = int(row["iteration"])
+            loss_rows.append(
+                {
+                    "epoch": row["epoch"],
+                    "trace": row["trace"],
+                    "iteration": iteration,
+                    "surrogate_loss": -advantage,
+                    "abs_advantage": abs(advantage),
+                }
+            )
+            policy_rows.append(
+                {
+                    "epoch": row["epoch"],
+                    "trace": row["trace"],
+                    "iteration": iteration,
+                    "delta_theta_norm": 0.0,
+                    "delta_mu": 0.0,
+                    "mu_pred": 0.0,
+                    "theta_norm": 0.0,
+                    "abs_advantage": abs(advantage),
+                }
+            )
+        print(f"NOTE: no learner trace found; built proxy loss/policy from {len(loss_rows)} rewards")
 
     start_updates = int(reward_rows[0]["iteration"])
     end_updates = int(reward_rows[-1]["iteration"])

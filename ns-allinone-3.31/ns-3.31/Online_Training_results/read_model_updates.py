@@ -20,6 +20,17 @@ def read_update_count(model_path: Path) -> int:
                     return int(float(parts[1]))
                 except ValueError:
                     return 0
+    # TableMuLearner CSV: sum per-cell visit_count
+    if lines and lines[0].startswith("Rt,loss_bin"):
+        total = 0
+        for line in lines[1:]:
+            parts = line.split(",")
+            if len(parts) >= 8:
+                try:
+                    total += int(float(parts[7]))
+                except ValueError:
+                    continue
+        return total
     return 0
 
 

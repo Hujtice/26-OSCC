@@ -384,6 +384,227 @@ ns-3 的 waf 构建系统会扫描 `scratch/` 下的所有 `.cc` 文件。保留
 2. 在 `RecordPacketState()` 中记录
 3. 在 `OutputStateRecords()` 中输出
 
+## TableMuLearner：`table_showcase_combined_late15` 训练 / 出图 / 在线推理
+
+工作根目录一律：
+
+```bash
+cd /home/hjt/OSCC/ns-allinone-3.31/ns-3.31
+```
+
+### 结果目录分别是什么
+
+| 目录 | 含义 | 是否推荐作主图 |
+|------|------|----------------|
+| `GOLD_Training_results/table_showcase_combined_late15/` | 多迹 Phase1 + showcase 爬升/冻结 Phase2，橙线=late15 | 可用 |
+| `GOLD_Training_results/table_multitrace_aligned_late15/` | 多迹 Phase1 + **仅** AItrans_5 冻结×10（无 climb 抖动），橙线=late15 | **更推荐主图** |
+| `GOLD_Training_results/table_passall_sametrace/` | 同迹假平台实验 | **不要作主图** |
+
+`table_showcase_combined_late15` **本身不是一条独立训练脚本的输出目录**，而是：已有 Phase1/Phase2 数据 → 用 `plot_rt_group_convergence.py --p1-best-mode late` 重画出来的。
+
+---
+
+### A. 完整训练流程（复现 showcase 链路）
+
+#### A1. Phase1：多迹在线训表（15 traces × 2 ep = 30）
+
+产出模型：`models/gold_reference_table_mt.csv`  
+产出数据：`GOLD_Training_results/table_multitrace_v2/`
+
+```bash
+# 建议关掉 Table Act 探索，便于复现（当前代码 learner=true 时可能读到 OSCC_BANDIT_EXPLORATION_SIGMA）
+export OSCC_BANDIT_EXPLORATION_SIGMA=0
+export OSCC_BANDIT_LR=0.01
+export OSCC_BANDIT_BASELINE_DECAY=0.97
+export OSCC_TABLE_MONOTONIC=0
+
+bash run_table_multitrace_reference_train.sh
+```
+
+#### A2. Showcase：在 AItrans_5 上 climb + 冻结打分选模 + Phase2 冻结
+
+脚本：`run_table_showcase_converge.sh`  
+默认 `SHOW_TRACE=5`，源表 `gold_reference_table_mt.csv`。
+
+```bash
+export OSCC_BANDIT_EXPLORATION_SIGMA=0.08   # 脚本默认会设；若要严格复现旧 run 可保留
+export SHOW_TRACE=5
+export CLIMB_EPS=16
+export FREEZE_EPS=10
+bash run_table_showcase_converge.sh
+```
+
+产出：
+
+| 产物 | 路径 |
+|------|------|
+| 爬升/选中后的冻结表（**在线推理用这个**） | `models/gold_reference_table_mt_showcase_freeze.csv` |
+| 爬升过程表 | `models/gold_reference_table_mt_showcase_climb.csv` |
+| Phase2 冻结数据 | `GOLD_Training_results/table_showcase_freeze/` |
+| climb+freeze 扁平 Phase2 | `GOLD_Training_results/table_showcase_climb_freeze_flat/` |
+| 中间 combined（全局 P1max 橙线） | `GOLD_Training_results/table_showcase_combined/` |
+
+#### A3. 重画 late15 图 → `table_showcase_combined_late15`
+
+在已有数据上**只出图/验收**（不必再训）：
+
+```bash
+OUT=GOLD_Training_results/table_showcase_combined_late15
+mkdir -p "$OUT"
+
+V2=GOLD_Training_results/table_multitrace_v2
+MERGED=GOLD_Training_results/table_showcase_climb_freeze_flat
+
+PHASE_BOUNDARY=$(python3 - <<'PY'
+import csv
+from pathlib import Path
+p = Path("GOLD_Training_results/table_showcase_combined/convergence_reward_iterations_clean.csv")
+with p.open() as f:
+    rows = [r for r in csv.DictReader(f) if r.get("epoch") == "1"]
+print(rows[-1]["iteration"] if rows else 0)
+PY
+)
+
+python3 Online_Training_results/plot_rt_group_convergence.py \
+  --output-dir "$OUT" \
+  --v2-dir "$V2/episode_flat" \
+  --phase2-dir "$MERGED" \
+  --v2-prefix gold_table_mt \
+  --phase2-prefix gold_table_mt_p2 \
+  --phase-boundary "$PHASE_BOUNDARY" \
+  --reward-only \
+  --p1-best-mode late \
+  --p1-late-window 15
+
+# showcase 流水线默认 Phase1=30, climb=16, freeze=10 → 平台 ep47–56
+python3 Online_Training_results/check_rt_reward_uplift.py \
+  --v2-dir "$V2/episode_flat" \
+  --phase2-dir "$MERGED" \
+  --v2-prefix gold_table_mt \
+  --phase2-prefix gold_table_mt_p2 \
+  --phase1-eps 30 \
+  --plateau-start 47 --plateau-end 56 \
+  --optimal-ratio 1.0 \
+  --p1-best-mode late --p1-late-window 15 \
+  --out-csv "$OUT/rt_reward_uplift_check_late15.csv"
+```
+
+主图：
+
+`GOLD_Training_results/table_showcase_combined_late15/rt_group_episode_mean_convergence.png`
+
+---
+
+### B. 更推荐的主图（无 climb）：`table_multitrace_aligned_late15`
+
+若只要「多迹探索 + AItrans_5 冻结平台 + late15 橙线」，不必跑 showcase climb：
+
+```bash
+# Phase2：用已选好的 T5 冻结表（与 late15 平台一致的吸引子）
+cp -f GOLD_Training_results/table_climb_t5/checkpoints/ep02.csv \
+      models/gold_reference_table_mt_t5_freeze.csv
+
+SOURCE_MODEL=gold_reference_table_mt_t5_freeze.csv \
+MODEL_NAME=gold_reference_table_mt_t5_freeze.csv \
+HOLDOUT_TRACE=5 TRAIN_EPISODES=10 \
+PHASE2_OUTPUT_OVERRIDE=GOLD_Training_results/table_multitrace_freeze_t5 \
+  bash run_table_multitrace_phase2.sh
+
+# 出图（Phase1=v2，Phase2=freeze_t5，无 climb 段）
+OUT=GOLD_Training_results/table_multitrace_aligned_late15
+mkdir -p "$OUT"
+PHASE_BOUNDARY=$(python3 - <<'PY'
+import csv
+from pathlib import Path
+for cand in [
+    "GOLD_Training_results/table_multitrace_aligned_combined/convergence_reward_iterations_clean.csv",
+    "GOLD_Training_results/table_showcase_combined/convergence_reward_iterations_clean.csv",
+]:
+    p = Path(cand)
+    if p.exists():
+        with p.open() as f:
+            rows = [r for r in csv.DictReader(f) if r.get("epoch") == "1"]
+        print(rows[-1]["iteration"] if rows else 0)
+        break
+else:
+    print(0)
+PY
+)
+
+python3 Online_Training_results/plot_rt_group_convergence.py \
+  --output-dir "$OUT" \
+  --v2-dir GOLD_Training_results/table_multitrace_v2/episode_flat \
+  --phase2-dir GOLD_Training_results/table_multitrace_freeze_t5/episode_flat \
+  --v2-prefix gold_table_mt --phase2-prefix gold_table_mt_p2 \
+  --phase-boundary "$PHASE_BOUNDARY" --reward-only \
+  --p1-best-mode late --p1-late-window 15
+
+python3 Online_Training_results/check_rt_reward_uplift.py \
+  --v2-dir GOLD_Training_results/table_multitrace_v2/episode_flat \
+  --phase2-dir GOLD_Training_results/table_multitrace_freeze_t5/episode_flat \
+  --v2-prefix gold_table_mt --phase2-prefix gold_table_mt_p2 \
+  --phase1-eps 30 --plateau-start 31 --plateau-end 40 \
+  --optimal-ratio 1.0 --p1-best-mode late --p1-late-window 15 \
+  --out-csv "$OUT/rt_reward_uplift_check_late15.csv"
+```
+
+---
+
+### C. 在线推理要加载哪个模型？
+
+**结论（按你要复现的链路选）：**
+
+| 目标链路 | 推理模型文件 | 说明 |
+|----------|--------------|------|
+| `table_showcase_combined_late15` / showcase 冻结平台 | **`models/gold_reference_table_mt_showcase_freeze.csv`** | showcase 选模后的冻结表 |
+| `table_multitrace_aligned_late15`（推荐主图） | **`GOLD_Training_results/table_climb_t5/checkpoints/ep02.csv`**（建议先 `cp` 成 `models/gold_reference_table_mt_t5_freeze.csv`） | AItrans_5 平台吸引子（Rt2/4/5 过 late15） |
+| 仅多迹 Phase1 结束表（未对 T5 定模） | `models/gold_reference_table_mt.csv` | 探索阶段 checkpoint，不是 late15 平台专用 |
+
+推理时：**不要** `learner=true`，用查表冻结：
+
+```bash
+# 例：showcase late15 对应模型
+./waf --run "webrtc-TFMN-AC-RL1 \
+  --trace='traces/traces/AItrans_copy2/AItrans_5.log' \
+  --it=table_infer_showcase \
+  --folder=GOLD_Training_results/table_infer \
+  --learner=false \
+  --table_lookup=true \
+  --learner_type=table \
+  --skip=true \
+  --frame_terminal_weight=1.5 \
+  --model_dir=models \
+  --mu_table_model=gold_reference_table_mt_showcase_freeze.csv \
+  --train_episodes=1"
+```
+
+```bash
+# 例：推荐主图 aligned late15 对应模型
+cp -f GOLD_Training_results/table_climb_t5/checkpoints/ep02.csv \
+      models/gold_reference_table_mt_t5_freeze.csv
+
+./waf --run "webrtc-TFMN-AC-RL1 \
+  --trace='traces/traces/AItrans_copy2/AItrans_20.log' \
+  --it=table_infer_t5_freeze \
+  --folder=GOLD_Training_results/table_infer \
+  --learner=false \
+  --table_lookup=true \
+  --learner_type=table \
+  --skip=true \
+  --frame_terminal_weight=1.5 \
+  --model_dir=models \
+  --mu_table_model=gold_reference_table_mt_t5_freeze.csv \
+  --train_episodes=1"
+```
+
+说明：
+
+- `--eval_only=true` 会强制走 **Bandit** 路径，**不要**用来跑 Table 推理。
+- Table 冻结推理：`--learner=false --table_lookup=true --learner_type=table`。
+- 换测试 trace 时只改 `--trace=`，模型文件不变。
+
+---
+
 ## 参考
 
 - ns-3 文档: https://www.nsnam.org/docs/

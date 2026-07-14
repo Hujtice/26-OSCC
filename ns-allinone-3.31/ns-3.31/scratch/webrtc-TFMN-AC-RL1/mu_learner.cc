@@ -50,12 +50,16 @@ TableMuLearner::TableMuLearner(const MuLearnerConfig& config)
         }
     }
 
+    std::random_device rd;
+    rng_.seed(rd());
+
     std::cout << "=== TableMuLearner Initialized (Rt,loss)->gain bias) ===" << std::endl;
     std::cout << "  mu_range: [" << config_.mu_min << ", " << config_.mu_max << "]" << std::endl;
     std::cout << "  initial_mu (new cells): semantic by (Rt,loss_bin)" << std::endl;
-    std::cout << "  loss bins: 0:[0,1%), 1:[1%,2%), ..., 9:[9%,10%), 10:[10,+inf)%" << std::endl;
-        std::cout << "  loss bins: 0:[0,1%), 1:[1%,2%), ..., 10:[10%,11%), 11:[11%,20%]" << std::endl;
+    std::cout << "  loss bins: 0:[0,1%), 1:[1%,2%), ..., 10:[10%,11%), 11:[11%,20%]" << std::endl;
     std::cout << "  baseline_decay: " << config_.baseline_decay << std::endl;
+    std::cout << "  exploration_sigma: " << config_.exploration_sigma
+              << (config_.exploration_enabled ? " (on)" : " (off)") << std::endl;
     std::cout << "  monotonic_table: " << (config_.table_enforce_monotonic ? "enabled" : "disabled") << std::endl;
     std::cout << "  table_update: " << (config_.table_update_enabled ? "enabled" : "lookup-only") << std::endl;
     std::cout << "  model_path: " << (model_path_.empty() ? "<none>" : model_path_) << std::endl;
@@ -187,8 +191,16 @@ double TableMuLearner::InitialMuForKey(const TableKey& key) const {
 MuAction TableMuLearner::Act(const MuState& state) {
     TableKey key = MakeKey(state);
     MuTableEntry& entry = GetOrCreateEntry(key);
-    const double mu_up = 1.0 + entry.mu_up_bias;
-    const double mu_down = std::max(0.45, 1.0 - entry.mu_down_bias);
+    double mu_up = 1.0 + entry.mu_up_bias;
+    double mu_down = std::max(0.45, 1.0 - entry.mu_down_bias);
+    // Exploration only shapes the executed action; table cells update from Observe().
+    if (config_.exploration_enabled && config_.exploration_sigma > 0.0) {
+        std::normal_distribution<double> noise(0.0, config_.exploration_sigma);
+        mu_up += noise(rng_);
+        mu_down += 0.5 * noise(rng_);
+    }
+    mu_up = ClipMu(mu_up);
+    mu_down = std::max(config_.mu_min, std::min(1.0, mu_down));
     last_mu_ = 0.5 * (mu_up + mu_down);
     last_key_ = key;
     has_last_key_ = true;
@@ -222,15 +234,21 @@ void TableMuLearner::MaybeUpdate() {
         const double down_prev = entry.mu_down_bias;
         double up_step = config_.learning_rate * advantage * 0.4;
         double down_step = config_.learning_rate * advantage * 0.25;
+        if (exp.state.rt >= 5.0) {
+            down_step += config_.learning_rate * advantage * 0.15;
+            if (advantage < 0.0) {
+                up_step += config_.learning_rate * advantage * 0.20;
+            }
+        }
         if (exp.state.t_remain_norm < 0.65 && exp.state.EffectiveLoss() < 0.04) {
             down_step += config_.learning_rate * advantage * 0.2;
         }
         entry.mu_up_bias = ClipBias(up_prev + up_step, -0.12, 0.18);
         entry.mu_down_bias = ClipBias(down_prev + down_step, 0.0, 0.30);
         if (advantage < 0.0) {
-            entry.mu_up_bias = std::min(entry.mu_up_bias, up_prev);
+            entry.mu_up_bias = std::min(entry.mu_up_bias, up_prev - config_.learning_rate * 0.02);
             if (exp.state.EffectiveLoss() >= 0.04) {
-                entry.mu_down_bias = std::min(entry.mu_down_bias, down_prev);
+                entry.mu_down_bias = std::max(entry.mu_down_bias, down_prev + config_.learning_rate * 0.02);
             }
         }
         entry.last_reward = exp.reward;
@@ -245,6 +263,8 @@ void TableMuLearner::MaybeUpdate() {
     if (config_.table_enforce_monotonic) {
         ProjectMonotonicTable();
     }
+    // Do NOT decay exploration_sigma here: MaybeUpdate runs once per Rt-group
+    // (~10k/episode). Episode-level decay is applied by the training driver via env.
     TouchModelFile();
 }
 

@@ -82,6 +82,10 @@ def main() -> None:
             row["epoch"] = "2"
         if v2_rows:
             phase_boundary = max(phase_boundary, max(int(r["iteration"]) for r in v2_rows))
+        if p2_rows:
+            p2_offset = phase_boundary
+            for row in p2_rows:
+                row["iteration"] = str(int(row["iteration"]) + p2_offset)
         merged = v2_rows + p2_rows
         merged.sort(key=lambda r: int(r["iteration"]))
         write_csv(out / fname, fields, merged)

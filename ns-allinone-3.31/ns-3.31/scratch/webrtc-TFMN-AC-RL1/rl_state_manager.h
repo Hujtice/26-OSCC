@@ -7,6 +7,8 @@
 #include "oscc_controller.h"
 #include <fstream>
 #include <functional>
+#include <set>
+#include <unordered_map>
 
 namespace oscc {
 
@@ -134,7 +136,12 @@ private:
     MuState BuildMuState(uint32_t Rt, const MuFeedbackContext& feedback) const;
     MuState BuildMuStateForRtGroup(uint32_t Rt, double group_loss, double mu_applied) const;
     double ComputeRtGroupAvgReward(const RtGroup& group) const;
+    double ComputeRecordAvgReward(double reward_sum, uint32_t packet_count,
+                                  double terminal_reward, double max_loss_rate) const;
     void SubmitRtGroupExperience(const RtGroup& group, double avg_reward);
+    void TrySubmitRtGroupLearning(uint32_t frame_id, uint32_t rt_value, double loss_rate,
+                                  double max_loss_rate, double mu_used, uint32_t packet_count,
+                                  double reward_sum, double terminal_reward);
     void DecideMuAtRtGroupEnd();
     void LookupTableBias(uint32_t Rt, const MuFeedbackContext& feedback,
                          double& up_bias, double& down_bias) const;
@@ -162,6 +169,8 @@ private:
     
     RtGroup current_rt_group_;
     std::vector<RtGroupRewardRecord> rt_group_records_;
+    std::unordered_map<uint32_t, double> frame_terminal_rewards_;
+    std::set<std::pair<uint32_t, uint32_t>> submitted_experiences_;
     
     // OSCC集成
     OSCCController* oscc_controller_;

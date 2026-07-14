@@ -158,7 +158,8 @@ struct MuGainPolicyConfig {
     double under_util_max_rise_ratio = 0.12;
     double under_util_probe_gap_frac = 0.15;
     double under_util_mu_up_max = 1.10;
-    double bias_up_max = 0.08;
+    double bias_up_min = -0.12;
+    double bias_up_max = 0.18;
     double bias_down_max = 0.20;
     double gain_slew_max = 0.03;
     double gain_apply_interval_ms = 80.0;

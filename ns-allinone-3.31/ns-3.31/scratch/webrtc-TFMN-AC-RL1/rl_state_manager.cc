@@ -197,13 +197,48 @@ MuState RLStateManager::BuildMuStateForRtGroup(uint32_t Rt, double group_loss,
 }
 
 double RLStateManager::ComputeRtGroupAvgReward(const RtGroup& group) const {
-    if (group.packet_count == 0) {
-        return 0.0;
+    return ComputeRecordAvgReward(group.reward_sum, group.packet_count,
+                                  group.terminal_reward_sum, group.max_loss_rate);
+}
+
+double RLStateManager::ComputeRecordAvgReward(double reward_sum, uint32_t packet_count,
+                                              double terminal_reward, double max_loss_rate) const {
+    if (packet_count == 0) {
+        return frame_terminal_weight_ * terminal_reward;
     }
-    const double packet_avg = group.reward_sum / static_cast<double>(group.packet_count);
-    const double terminal = frame_terminal_weight_ * group.terminal_reward_sum;
-    const double loss_penalty = group_loss_penalty_weight_ * group.max_loss_rate;
+    const double packet_avg = reward_sum / static_cast<double>(packet_count);
+    const double terminal = frame_terminal_weight_ * terminal_reward;
+    const double loss_penalty = group_loss_penalty_weight_ * max_loss_rate;
     return packet_avg + terminal - loss_penalty;
+}
+
+void RLStateManager::TrySubmitRtGroupLearning(uint32_t frame_id, uint32_t rt_value,
+                                              double loss_rate, double max_loss_rate,
+                                              double mu_used, uint32_t packet_count,
+                                              double reward_sum, double terminal_reward) {
+    if (!learner_update_enabled_ || !mu_learner_) {
+        return;
+    }
+    const auto key = std::make_pair(frame_id, rt_value);
+    if (submitted_experiences_.count(key) > 0) {
+        return;
+    }
+    if (frame_terminal_rewards_.find(frame_id) == frame_terminal_rewards_.end()) {
+        return;
+    }
+
+    RtGroup group;
+    group.frame_id = frame_id;
+    group.Rt_value = rt_value;
+    group.loss_rate = loss_rate;
+    group.max_loss_rate = max_loss_rate;
+    group.mu_used = mu_used;
+    group.packet_count = packet_count;
+    group.reward_sum = reward_sum;
+    group.terminal_reward_sum = terminal_reward;
+    group.avg_reward = ComputeRecordAvgReward(reward_sum, packet_count, terminal_reward, max_loss_rate);
+    SubmitRtGroupExperience(group, group.avg_reward);
+    submitted_experiences_.insert(key);
 }
 
 void RLStateManager::SubmitRtGroupExperience(const RtGroup& group, double avg_reward) {
@@ -458,50 +493,32 @@ void RLStateManager::AddPacketToRtGroup(uint32_t frame_id, uint32_t packet_index
 }
 
 void RLStateManager::AddFrameTerminalReward(uint32_t frame_id, double terminal_reward) {
-    if (terminal_reward == 0.0) {
-        return;
-    }
-    // use configured frame terminal weight
-    double kFrameTerminalWeight = frame_terminal_weight_;
+    frame_terminal_rewards_[frame_id] = terminal_reward;
+
     if (current_rt_group_.packet_count > 0 && current_rt_group_.frame_id == frame_id) {
-        current_rt_group_.terminal_reward_sum += terminal_reward;
+        current_rt_group_.terminal_reward_sum = terminal_reward;
         current_rt_group_.avg_reward = ComputeRtGroupAvgReward(current_rt_group_);
-        return;
     }
 
-    for (auto it = rt_group_records_.rbegin(); it != rt_group_records_.rend(); ++it) {
-        if (it->frame_id != frame_id) {
+    for (auto& record : rt_group_records_) {
+        if (record.frame_id != frame_id) {
             continue;
         }
-        it->terminal_reward += terminal_reward;
-        if (it->packet_count > 0) {
-            const double packet_avg = it->reward_sum / static_cast<double>(it->packet_count);
-            it->avg_reward = packet_avg + kFrameTerminalWeight * it->terminal_reward
-                           - group_loss_penalty_weight_ * it->loss_rate;
-        } else {
-            it->avg_reward = kFrameTerminalWeight * it->terminal_reward;
-        }
-        if (learner_update_enabled_ && mu_learner_) {
-            RtGroup group;
-            group.frame_id = it->frame_id;
-            group.Rt_value = it->Rt_value;
-            group.loss_rate = it->loss_rate;
-            group.max_loss_rate = it->loss_rate;
-            group.mu_used = it->mu_used;
-            group.packet_count = it->packet_count;
-            group.reward_sum = it->reward_sum;
-            group.terminal_reward_sum = it->terminal_reward;
-            SubmitRtGroupExperience(group, it->avg_reward);
-        }
-        return;
+        record.terminal_reward = terminal_reward;
+        record.avg_reward = ComputeRecordAvgReward(
+            record.reward_sum, record.packet_count, record.terminal_reward, record.loss_rate);
+        TrySubmitRtGroupLearning(record.frame_id, record.Rt_value, record.loss_rate,
+                                 record.loss_rate, record.mu_used, record.packet_count,
+                                 record.reward_sum, record.terminal_reward);
     }
-
-    NS_LOG_DEBUG("AddFrameTerminalReward: no matching Rt group found for frame=" << frame_id
-                 << ", terminal_reward=" << terminal_reward);
 }
 
 void RLStateManager::FinalizeCurrentRtGroup() {
     if (current_rt_group_.packet_count > 0) {
+        const auto term_it = frame_terminal_rewards_.find(current_rt_group_.frame_id);
+        if (term_it != frame_terminal_rewards_.end()) {
+            current_rt_group_.terminal_reward_sum = term_it->second;
+        }
         current_rt_group_.avg_reward = ComputeRtGroupAvgReward(current_rt_group_);
         
         RtGroupRewardRecord record(
@@ -526,9 +543,9 @@ void RLStateManager::FinalizeCurrentRtGroup() {
                    << ", avg_reward=" << record.avg_reward
                    << ", group_loss=" << current_rt_group_.max_loss_rate);
         
-        if (learner_update_enabled_ && mu_learner_) {
-            SubmitRtGroupExperience(current_rt_group_, current_rt_group_.avg_reward);
-        }
+        TrySubmitRtGroupLearning(record.frame_id, record.Rt_value, record.loss_rate,
+                                 current_rt_group_.max_loss_rate, record.mu_used,
+                                 record.packet_count, record.reward_sum, record.terminal_reward);
         if (learner_enabled_ && mu_learner_) {
             DecideMuAtRtGroupEnd();
         }

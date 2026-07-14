@@ -34,6 +34,10 @@ MuGainPair ComputeAnalyticMuGain(uint32_t Rt, const MuFeedbackContext& feedback,
 
     double aggr_room =
         ClipGain(std::log1p(static_cast<double>(Rt)) / std::log1p(rt_ref), 0.0, 1.0);
+    if (Rt >= 5) {
+        const double high_rt_damp = 1.0 - 0.10 * static_cast<double>(Rt - 4);
+        aggr_room *= std::max(0.70, high_rt_damp);
+    }
     // GCC 探测塌缩后：Rt 仍可能偏大，削弱“一次性激进”
     if (feedback.gcc_peak_ratio > 0.0 && feedback.gcc_peak_ratio < 0.55) {
         aggr_room *= feedback.gcc_peak_ratio / 0.55;
@@ -152,7 +156,7 @@ MuGainPair ApplyDeadlineProximityGuard(const MuGainPair& gain, double t_remain_s
 MuGainPair MergeTableBias(const MuGainPair& base, double up_bias, double down_bias,
                           const MuGainPolicyConfig& policy) {
     MuGainPair out;
-    const double clamped_up = ClipGain(up_bias, -0.03, policy.bias_up_max);
+    const double clamped_up = ClipGain(up_bias, policy.bias_up_min, policy.bias_up_max);
     out.mu_up = ClipGain(base.mu_up + clamped_up, policy.mu_up_min, policy.mu_up_max);
     out.mu_down = ClipGain(base.mu_down - ClipGain(down_bias, 0.0, policy.bias_down_max),
                            policy.mu_down_min, policy.mu_down_max);

@@ -511,7 +511,7 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
             config.table_model_path = mu_table_model_path;
             config.bandit_model_path = bandit_model_path;
             config.table_persistent = true;
-            config.table_enforce_monotonic = true;
+            config.table_enforce_monotonic = EnvBool("OSCC_TABLE_MONOTONIC", false);
             config.table_update_enabled = learner_mode;
             
             std::unique_ptr<IMuLearner> learner;
@@ -538,8 +538,17 @@ void test_app_on_p2p(const std::string& instance, TimeConollerType controller_ty
                 std::cout << "MuLearner " << i << " created as BanditMuLearner (policy gradient)" << std::endl;
             } else {
                 config.initial_mu = TableMuLearner::kDefaultCellMu;
-                learner = std::make_unique<TableMuLearner>(config);
+                ApplyBanditEnvConfig(config);
+                auto table = std::make_unique<TableMuLearner>(config);
+                if (!learner_mode) {
+                    table->SetExplorationEnabled(false);
+                    std::cout << "MuLearner " << i
+                              << " Table eval mode: exploration OFF, update OFF" << std::endl;
+                }
+                learner = std::move(table);
                 std::cout << "MuLearner " << i << " created as TableMuLearner ((Rt,loss)->mu lookup)" << std::endl;
+                std::cout << "  table lr=" << config.learning_rate
+                          << " baseline_decay=" << config.baseline_decay << std::endl;
             }
             
             rl_managers[i]->SetMuLearner(learner.get(), learner_mode);
