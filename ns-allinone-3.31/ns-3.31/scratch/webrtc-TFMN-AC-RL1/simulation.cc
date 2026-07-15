@@ -6,6 +6,7 @@
 #include <memory>
 #include <cstdlib>
 #include <cstring>
+#include <cstdint>
 #include <strings.h>
 
 namespace oscc {
@@ -35,6 +36,18 @@ static bool EnvBool(const char* name, bool default_val = false) {
         || strcasecmp(value, "yes") == 0;
 }
 
+static int64_t EnvInt64(const char* name, int64_t default_val) {
+    const char* value = std::getenv(name);
+    if (value == nullptr || value[0] == '\0') {
+        return default_val;
+    }
+    try {
+        return static_cast<int64_t>(std::stoll(value));
+    } catch (...) {
+        return default_val;
+    }
+}
+
 static void ApplyBanditEnvConfig(MuLearnerConfig& config) {
     config.learning_rate = EnvDouble("OSCC_BANDIT_LR", config.learning_rate);
     config.learning_rate_min = EnvDouble("OSCC_BANDIT_LR_MIN", config.learning_rate_min);
@@ -53,6 +66,12 @@ static void ApplyBanditEnvConfig(MuLearnerConfig& config) {
         EnvBool("OSCC_BANDIT_ADVANTAGE_NORMALIZE", config.advantage_normalize);
     config.reward_var_decay = EnvDouble("OSCC_BANDIT_REWARD_VAR_DECAY", config.reward_var_decay);
     config.advantage_norm_eps = EnvDouble("OSCC_BANDIT_ADVANTAGE_NORM_EPS", config.advantage_norm_eps);
+    // Prefer OSCC_BANDIT_SEED; fall back to OSCC_LEARNER_SEED.
+    if (std::getenv("OSCC_BANDIT_SEED") != nullptr && std::getenv("OSCC_BANDIT_SEED")[0] != '\0') {
+        config.rng_seed = EnvInt64("OSCC_BANDIT_SEED", config.rng_seed);
+    } else {
+        config.rng_seed = EnvInt64("OSCC_LEARNER_SEED", config.rng_seed);
+    }
 }
 
 std::string GetTraceFolderName(const std::string& trace_file_path) {

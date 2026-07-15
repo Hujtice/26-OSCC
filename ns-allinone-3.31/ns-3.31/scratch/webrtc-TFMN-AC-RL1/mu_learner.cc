@@ -50,10 +50,17 @@ TableMuLearner::TableMuLearner(const MuLearnerConfig& config)
         }
     }
 
-    std::random_device rd;
-    rng_.seed(rd());
+    if (config_.rng_seed >= 0) {
+        rng_.seed(static_cast<uint32_t>(config_.rng_seed & 0xffffffffu));
+    } else {
+        std::random_device rd;
+        rng_.seed(rd());
+    }
 
     std::cout << "=== TableMuLearner Initialized (Rt,loss)->gain bias) ===" << std::endl;
+    std::cout << "  rng_seed: " << (config_.rng_seed >= 0 ? std::to_string(config_.rng_seed)
+                                                          : std::string("random_device"))
+              << std::endl;
     std::cout << "  mu_range: [" << config_.mu_min << ", " << config_.mu_max << "]" << std::endl;
     std::cout << "  initial_mu (new cells): semantic by (Rt,loss_bin)" << std::endl;
     std::cout << "  loss bins: 0:[0,1%), 1:[1%,2%), ..., 10:[10%,11%), 11:[11%,20%]" << std::endl;
@@ -657,8 +664,12 @@ BanditMuLearner::BanditMuLearner(const MuLearnerConfig& config)
         LoadThetaCsv(model_path_);
     }
     
-    std::random_device rd;
-    rng_.seed(rd());
+    if (config_.rng_seed >= 0) {
+        rng_.seed(static_cast<uint32_t>(config_.rng_seed & 0xffffffffu));
+    } else {
+        std::random_device rd;
+        rng_.seed(rd());
+    }
     
     std::cout << "=== BanditMuLearner Initialized (extended state, dim="
               << kBanditFeatureDim << ") ===" << std::endl;
@@ -668,6 +679,9 @@ BanditMuLearner::BanditMuLearner(const MuLearnerConfig& config)
     std::cout << "  baseline_decay: " << config_.baseline_decay << std::endl;
     std::cout << "  episode_smooth_reward: " << (config_.episode_smooth_reward ? "yes" : "no") << std::endl;
     std::cout << "  advantage_normalize: " << (config_.advantage_normalize ? "yes" : "no") << std::endl;
+    std::cout << "  rng_seed: " << (config_.rng_seed >= 0 ? std::to_string(config_.rng_seed)
+                                                           : std::string("random_device"))
+              << std::endl;
     if (!model_path_.empty()) {
         std::cout << "  model_path: " << model_path_ << std::endl;
     }

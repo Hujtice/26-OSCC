@@ -290,6 +290,8 @@ struct MuLearnerConfig {
     bool table_enforce_monotonic = true;
     bool table_update_enabled = false;  // true: 根据 reward 在线更新表；false: 仅查表
     std::vector<double> initial_theta = {0.0, 0.0, 0.0};
+    // <0: seed from std::random_device (non-reproducible); >=0: fixed RNG seed
+    int64_t rng_seed = -1;
     
     MuLearnerConfig() {}
 };

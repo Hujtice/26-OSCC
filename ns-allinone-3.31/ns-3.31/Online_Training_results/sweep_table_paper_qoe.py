@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -78,15 +77,9 @@ def paper_qoe_from_run(folder: Path, it: str) -> dict:
     }
 
 
-def stage_model(ns3: Path, src: Path, model_name: str) -> str:
-    dst = ns3 / "models" / model_name
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if src.resolve() != dst.resolve():
-        shutil.copy2(src, dst)
-    return model_name
-
-
-def run_eval(ns3: Path, trace: Path, it: str, model_file: str) -> None:
+def run_eval(ns3: Path, trace: Path, it: str, model_relpath: str) -> None:
+    # IMPORTANT: mu_table_model is resolved under ns-3.31 cwd, NOT model_dir.
+    # Pass a path relative to ns-3 root (e.g. models/foo.csv or GOLD_.../ep02.csv).
     cmd = [
         "./waf",
         "--run",
@@ -98,11 +91,14 @@ def run_eval(ns3: Path, trace: Path, it: str, model_file: str) -> None:
             f"--learner=false --table_lookup=true --learner_type=table "
             f"--skip=true --frame_terminal_weight=1.5 "
             f"--model_dir=models "
-            f"--mu_table_model={model_file} "
+            f"--mu_table_model={model_relpath} "
             f"--train_episodes=1"
         ),
     ]
     print("+", " ".join(cmd), flush=True)
+    print(f"  (table path = {(ns3 / model_relpath).resolve()})", flush=True)
+    if not (ns3 / model_relpath).is_file():
+        raise FileNotFoundError(f"table not found: {ns3 / model_relpath}")
     subprocess.run(cmd, cwd=str(ns3), check=True)
 
 
@@ -124,40 +120,54 @@ def main() -> int:
     ns3 = args.ns3_root.resolve()
     trace = (ns3 / args.trace).resolve() if not args.trace.is_absolute() else args.trace
 
+    # Paths relative to ns-3.31 cwd (required by main.cc ResolvePathUnderCwd).
     candidates = [
-        ("mt_phase1", ns3 / "models/gold_reference_table_mt.csv"),
-        ("mt_freeze", ns3 / "models/gold_reference_table_mt_freeze.csv"),
-        ("mt_showcase_freeze", ns3 / "models/gold_reference_table_mt_showcase_freeze.csv"),
-        ("mt_showcase_climb", ns3 / "models/gold_reference_table_mt_showcase_climb.csv"),
-        ("mt_passall_freeze", ns3 / "models/gold_reference_table_mt_passall_freeze.csv"),
-        ("climb_t5_ep01", ns3 / "GOLD_Training_results/table_climb_t5/checkpoints/ep01.csv"),
-        ("climb_t5_ep02", ns3 / "GOLD_Training_results/table_climb_t5/checkpoints/ep02.csv"),
-        ("climb_t5_ep10", ns3 / "GOLD_Training_results/table_climb_t5/checkpoints/ep10.csv"),
+        ("cwd_showcase_freeze", "gold_reference_table_mt_showcase_freeze.csv"),  # what --mu_table_model=NAME without models/ loads
+        ("models_mt_phase1", "models/gold_reference_table_mt.csv"),
+        ("models_showcase_freeze", "models/gold_reference_table_mt_showcase_freeze.csv"),
+        ("models_passall_freeze", "models/gold_reference_table_mt_passall_freeze.csv"),
+        ("climb_t5_ep01", "GOLD_Training_results/table_climb_t5/checkpoints/ep01.csv"),
+        ("climb_t5_ep02", "GOLD_Training_results/table_climb_t5/checkpoints/ep02.csv"),
+        ("climb_t5_ep10", "GOLD_Training_results/table_climb_t5/checkpoints/ep10.csv"),
     ]
 
     rows = []
-    for tag, src in candidates:
+    for tag, rel in candidates:
+        src = ns3 / rel
         if not src.is_file():
             print(f"SKIP missing {src}", flush=True)
             continue
-        it = f"paperqoe_{tag}_AItrans_2"
-        model_name = f"_sweep_{tag}.csv"
+        it = f"pq2_{tag}_AItrans_2"
 
-        if tag == "mt_showcase_freeze" and args.reuse_showcase:
+        if tag == "cwd_showcase_freeze" and args.reuse_showcase:
             it_reuse = "table_showcase_freeze_AItrans_2"
             try:
                 m = paper_qoe_from_run(ns3 / "trace_results", it_reuse)
-                m.update({"tag": tag, "table": str(src.relative_to(ns3)), "it": it_reuse})
+                m.update({"tag": tag, "table": rel, "it": it_reuse})
                 rows.append(m)
                 print(f"REUSE {tag}: paper_qoe={m['paper_qoe']:.2f}", flush=True)
                 continue
             except Exception as e:
                 print(f"reuse failed ({e}), will re-run", flush=True)
 
-        stage_model(ns3, src, model_name)
-        run_eval(ns3, trace, it, model_name)
+        # Reuse prior correct-path loadcheck for ep02 if present
+        if tag == "climb_t5_ep02":
+            try:
+                m = paper_qoe_from_run(ns3 / "trace_results", "loadcheck3")
+                m.update({"tag": tag, "table": rel, "it": "loadcheck3"})
+                rows.append(m)
+                print(
+                    f"REUSE loadcheck3 as {tag}: QoE={m['paper_qoe']:.2f} "
+                    f"loss={m['loss_pct']:.2f}",
+                    flush=True,
+                )
+                continue
+            except Exception:
+                pass
+
+        run_eval(ns3, trace, it, rel)
         m = paper_qoe_from_run(ns3 / "trace_results", it)
-        m.update({"tag": tag, "table": str(src.relative_to(ns3)), "it": it})
+        m.update({"tag": tag, "table": rel, "it": it})
         rows.append(m)
         print(
             f"DONE {tag}: QoE={m['paper_qoe']:.2f} loss={m['loss_pct']:.2f} "

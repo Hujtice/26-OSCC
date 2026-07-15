@@ -311,6 +311,8 @@ def compute_p1_best(
         return float("nan")
     if mode == "p95":
         return float(np.percentile(phase1_ys, 95))
+    if mode == "mean":
+        return float(np.mean(phase1_ys))
     if mode == "late":
         w = max(1, min(late_window, len(phase1_ys)))
         return float(max(phase1_ys[-w:]))
@@ -833,8 +835,8 @@ def main() -> None:
         "--p1-best-mode",
         type=str,
         default="max",
-        choices=["max", "late", "p95", "same_trace"],
-        help="Orange P1 reference: global max / late window / P95 / same_trace",
+        choices=["max", "mean", "late", "p95", "same_trace"],
+        help="Orange P1 reference: max / mean / late window / P95 / same_trace",
     )
     parser.add_argument("--p1-late-window", type=int, default=15)
     parser.add_argument(
