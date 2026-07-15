@@ -1,0 +1,24 @@
+# MuLearner State Log
+# Initial mu: 1
+# Initial loss rate: 0.01
+# Group loss penalty alpha: 0.5
+# Final status: theta=[0.8089,-0.5356,-0.5356,-0.5399,0.0254,1.0584,0.1345], baseline=0.7846, updates=200404, model_path=/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/models/gold_reference_v2_theta.csv
+#
+metric,value
+theta_norm,1.63047
+baseline,0.784614
+current_mu,0.931242
+total_rt_groups,12040
+learner_type,bandit
+bandit_updates,200404
+model_path,/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/models/gold_reference_v2_theta.csv
+theta_0,0.808878
+theta_1,-0.535578
+theta_2,-0.535578
+theta_3,-0.539881
+theta_4,0.0253926
+theta_5,1.05842
+theta_6,0.13453
+exploration_sigma,0.0322062
+learning_rate,0.0101386
+last_surrogate_loss,0.0571137

@@ -1,0 +1,20 @@
+{
+  "seed": 115,
+  "epochs": 2,
+  "eval_trace": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/traces/traces/AItrans/AItrans_2.log",
+  "train_trace_dir": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/traces/traces/AItrans_copy2",
+  "skip_traces": "12",
+  "best_tag": "ep1_t10",
+  "best_paper_qoe": 82.31340189622932,
+  "best_loss_pct": 7.45695,
+  "best_skip_pct": 11.199741295677482,
+  "best_theta": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/best_theta.csv",
+  "models_copy": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/models/bandit_repro_best_115.csv",
+  "hyperparams": {
+    "OSCC_BANDIT_LR": "0.005",
+    "OSCC_BANDIT_EXPLORATION_SIGMA": "0.08",
+    "OSCC_BANDIT_BASELINE_DECAY": "0.99",
+    "frame_terminal_weight": 1.5
+  },
+  "note": "Optimal = max paper QoE on EVAL_TRACE among intermediate freeze checkpoints. Legacy bandit_w15_best_GOLD lacks training trajectory; this run produces full evidence."
+}

@@ -1,0 +1,175 @@
+=== Optimize margin from ep209 ===
+Started: 2026年 07月 15日 星期三 15:05:03 CST
+START=/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/checkpoints/climb_ep209.csv
+LR=0.0008 SIGMA=0 episodes=20
+exp_mean targets: {
+  "1": 0.8535392642721942,
+  "3": 1.0657662337660965,
+  "4": 1.0602561203547207,
+  "5": 1.1131009814541826,
+  "2": 0.975081573538314,
+  "6": 1.1948479958490172
+}
+start gaps vs exp_mean: {1: 0.0212, 2: 0.0398, 3: 0.0217, 4: 0.0634, 5: 0.0778, 6: 0.1618}
+start min_gap: 0.0212
+---- opt climb i=1/20 ep=301 ----
+OPT ep=301 n_ge=5/6 min_gap=-0.1521 sum_gap=+0.2332 global=1.2989
+  Rt=1: 0.8692 gap=+0.0157
+  Rt=2: 1.0984 gap=+0.1233
+  Rt=3: 1.1473 gap=+0.0816
+  Rt=4: 0.9082 gap=-0.1521
+  Rt=5: 1.1391 gap=+0.0260
+  Rt=6: 1.3335 gap=+0.1387
+---- opt climb i=2/20 ep=302 ----
+OPT ep=302 n_ge=5/6 min_gap=-0.1521 sum_gap=+0.2353 global=1.2989
+  Rt=1: 0.8714 gap=+0.0179
+  Rt=2: 1.0984 gap=+0.1233
+  Rt=3: 1.1473 gap=+0.0816
+  Rt=4: 0.9082 gap=-0.1521
+  Rt=5: 1.1390 gap=+0.0259
+  Rt=6: 1.3335 gap=+0.1387
+---- opt climb i=3/20 ep=303 ----
+OPT ep=303 n_ge=5/6 min_gap=-0.1521 sum_gap=+0.2332 global=1.2989
+  Rt=1: 0.8692 gap=+0.0157
+  Rt=2: 1.0984 gap=+0.1233
+  Rt=3: 1.1473 gap=+0.0816
+  Rt=4: 0.9082 gap=-0.1521
+  Rt=5: 1.1391 gap=+0.0260
+  Rt=6: 1.3335 gap=+0.1387
+---- opt climb i=4/20 ep=304 ----
+OPT ep=304 n_ge=5/6 min_gap=-0.1521 sum_gap=+0.2353 global=1.2989
+  Rt=1: 0.8714 gap=+0.0179
+  Rt=2: 1.0984 gap=+0.1233
+  Rt=3: 1.1473 gap=+0.0816
+  Rt=4: 0.9082 gap=-0.1521
+  Rt=5: 1.1390 gap=+0.0259
+  Rt=6: 1.3335 gap=+0.1387
+---- opt climb i=5/20 ep=305 ----
+OPT ep=305 n_ge=5/6 min_gap=-0.0241 sum_gap=+0.3992 global=1.2689
+  Rt=1: 0.8910 gap=+0.0374
+  Rt=2: 1.0636 gap=+0.0885
+  Rt=3: 1.0417 gap=-0.0241
+  Rt=4: 1.1030 gap=+0.0427
+  Rt=5: 1.2430 gap=+0.1299
+  Rt=6: 1.3196 gap=+0.1247
+---- opt climb i=6/20 ep=306 ----
+OPT ep=306 n_ge=6/6 min_gap=+0.0181 sum_gap=+0.5197 global=1.2269
+  Rt=1: 0.8717 gap=+0.0181
+  Rt=2: 1.0579 gap=+0.0829
+  Rt=3: 1.1131 gap=+0.0473
+  Rt=4: 1.1664 gap=+0.1061
+  Rt=5: 1.2128 gap=+0.0996
+  Rt=6: 1.3605 gap=+0.1657
+---- opt climb i=7/20 ep=307 ----
+OPT ep=307 n_ge=3/6 min_gap=-0.1109 sum_gap=+0.0052 global=1.0721
+  Rt=1: 0.8392 gap=-0.0143
+  Rt=2: 1.0034 gap=+0.0283
+  Rt=3: 1.0321 gap=-0.0337
+  Rt=4: 1.1807 gap=+0.1205
+  Rt=5: 1.1284 gap=+0.0153
+  Rt=6: 1.0840 gap=-0.1109
+---- opt climb i=8/20 ep=308 ----
+OPT ep=308 n_ge=5/6 min_gap=-0.0254 sum_gap=+0.4817 global=1.1051
+  Rt=1: 0.8281 gap=-0.0254
+  Rt=2: 1.0348 gap=+0.0597
+  Rt=3: 1.1217 gap=+0.0559
+  Rt=4: 1.1248 gap=+0.0645
+  Rt=5: 1.2720 gap=+0.1589
+  Rt=6: 1.3630 gap=+0.1682
+---- opt climb i=9/20 ep=309 ----
+OPT ep=309 n_ge=5/6 min_gap=-0.0241 sum_gap=+0.4007 global=1.2689
+  Rt=1: 0.8926 gap=+0.0391
+  Rt=2: 1.0636 gap=+0.0885
+  Rt=3: 1.0416 gap=-0.0241
+  Rt=4: 1.1030 gap=+0.0427
+  Rt=5: 1.2429 gap=+0.1298
+  Rt=6: 1.3196 gap=+0.1247
+---- opt climb i=10/20 ep=310 ----
+OPT ep=310 n_ge=5/6 min_gap=-0.1521 sum_gap=+0.2354 global=1.2989
+  Rt=1: 0.8714 gap=+0.0179
+  Rt=2: 1.0984 gap=+0.1233
+  Rt=3: 1.1473 gap=+0.0816
+  Rt=4: 0.9082 gap=-0.1521
+  Rt=5: 1.1391 gap=+0.0260
+  Rt=6: 1.3336 gap=+0.1387
+---- opt climb i=11/20 ep=311 ----
+OPT ep=311 n_ge=5/6 min_gap=-0.1521 sum_gap=+0.2332 global=1.2990
+  Rt=1: 0.8692 gap=+0.0157
+  Rt=2: 1.0984 gap=+0.1233
+  Rt=3: 1.1473 gap=+0.0816
+  Rt=4: 0.9082 gap=-0.1521
+  Rt=5: 1.1391 gap=+0.0260
+  Rt=6: 1.3336 gap=+0.1387
+---- opt climb i=12/20 ep=312 ----
+OPT ep=312 n_ge=5/6 min_gap=-0.1521 sum_gap=+0.2354 global=1.2989
+  Rt=1: 0.8714 gap=+0.0179
+  Rt=2: 1.0984 gap=+0.1233
+  Rt=3: 1.1473 gap=+0.0816
+  Rt=4: 0.9082 gap=-0.1521
+  Rt=5: 1.1391 gap=+0.0260
+  Rt=6: 1.3336 gap=+0.1387
+---- opt climb i=13/20 ep=313 ----
+OPT ep=313 n_ge=5/6 min_gap=-0.1521 sum_gap=+0.2354 global=1.2989
+  Rt=1: 0.8714 gap=+0.0179
+  Rt=2: 1.0984 gap=+0.1233
+  Rt=3: 1.1473 gap=+0.0816
+  Rt=4: 0.9082 gap=-0.1521
+  Rt=5: 1.1391 gap=+0.0260
+  Rt=6: 1.3336 gap=+0.1387
+---- opt climb i=14/20 ep=314 ----
+OPT ep=314 n_ge=5/6 min_gap=-0.1521 sum_gap=+0.2354 global=1.2989
+  Rt=1: 0.8714 gap=+0.0179
+  Rt=2: 1.0984 gap=+0.1233
+  Rt=3: 1.1473 gap=+0.0816
+  Rt=4: 0.9082 gap=-0.1521
+  Rt=5: 1.1391 gap=+0.0260
+  Rt=6: 1.3336 gap=+0.1387
+---- opt climb i=15/20 ep=315 ----
+OPT ep=315 n_ge=4/6 min_gap=-0.0246 sum_gap=+0.2879 global=1.1517
+  Rt=1: 0.8322 gap=-0.0213
+  Rt=2: 0.9505 gap=-0.0246
+  Rt=3: 1.1411 gap=+0.0754
+  Rt=4: 1.1909 gap=+0.1306
+  Rt=5: 1.1264 gap=+0.0133
+  Rt=6: 1.3094 gap=+0.1146
+---- opt climb i=16/20 ep=316 ----
+OPT ep=316 n_ge=4/6 min_gap=-0.0246 sum_gap=+0.2866 global=1.1517
+  Rt=1: 0.8309 gap=-0.0226
+  Rt=2: 0.9505 gap=-0.0246
+  Rt=3: 1.1411 gap=+0.0754
+  Rt=4: 1.1909 gap=+0.1306
+  Rt=5: 1.1264 gap=+0.0133
+  Rt=6: 1.3094 gap=+0.1146
+---- opt climb i=17/20 ep=317 ----
+OPT ep=317 n_ge=6/6 min_gap=+0.0117 sum_gap=+0.6573 global=1.3094
+  Rt=1: 0.8799 gap=+0.0263
+  Rt=2: 1.0387 gap=+0.0636
+  Rt=3: 1.0775 gap=+0.0117
+  Rt=4: 1.2742 gap=+0.2139
+  Rt=5: 1.3067 gap=+0.1936
+  Rt=6: 1.3430 gap=+0.1481
+---- opt climb i=18/20 ep=318 ----
+OPT ep=318 n_ge=4/6 min_gap=-0.0610 sum_gap=+0.0372 global=1.0397
+  Rt=1: 0.8812 gap=+0.0277
+  Rt=2: 1.0193 gap=+0.0442
+  Rt=3: 1.0862 gap=+0.0204
+  Rt=4: 1.0731 gap=+0.0128
+  Rt=5: 1.1062 gap=-0.0069
+  Rt=6: 1.1338 gap=-0.0610
+---- opt climb i=19/20 ep=319 ----
+OPT ep=319 n_ge=2/6 min_gap=-0.3488 sum_gap=-0.6550 global=1.1637
+  Rt=1: 0.8536 gap=+0.0001
+  Rt=2: 0.6263 gap=-0.3488
+  Rt=3: 0.7869 gap=-0.2789
+  Rt=4: 0.9332 gap=-0.1270
+  Rt=5: 1.1107 gap=-0.0024
+  Rt=6: 1.2969 gap=+0.1020
+---- opt climb i=20/20 ep=320 ----
+OPT ep=320 n_ge=4/6 min_gap=-0.0280 sum_gap=+0.2446 global=1.2882
+  Rt=1: 0.9114 gap=+0.0579
+  Rt=2: 0.9647 gap=-0.0104
+  Rt=3: 1.0378 gap=-0.0280
+  Rt=4: 1.1654 gap=+0.1052
+  Rt=5: 1.1932 gap=+0.0801
+  Rt=6: 1.2347 gap=+0.0398
+/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/run_bandit_optimize_margin.sh: 行 164: 未预期的记号 "r"${CLIMB_DIR}"" 附近有语法错误

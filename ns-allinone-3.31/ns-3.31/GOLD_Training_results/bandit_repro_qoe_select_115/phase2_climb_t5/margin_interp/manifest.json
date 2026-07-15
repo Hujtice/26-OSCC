@@ -1,0 +1,470 @@
+[
+  {
+    "name": "m_n22_a0p0000",
+    "partner": "n22",
+    "alpha": 0.0,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p0000.csv"
+  },
+  {
+    "name": "m_n22_a0p0250",
+    "partner": "n22",
+    "alpha": 0.025,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p0250.csv"
+  },
+  {
+    "name": "m_n22_a0p0500",
+    "partner": "n22",
+    "alpha": 0.05,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p0500.csv"
+  },
+  {
+    "name": "m_n22_a0p0750",
+    "partner": "n22",
+    "alpha": 0.075,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p0750.csv"
+  },
+  {
+    "name": "m_n22_a0p1000",
+    "partner": "n22",
+    "alpha": 0.1,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p1000.csv"
+  },
+  {
+    "name": "m_n22_a0p1250",
+    "partner": "n22",
+    "alpha": 0.125,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p1250.csv"
+  },
+  {
+    "name": "m_n22_a0p1500",
+    "partner": "n22",
+    "alpha": 0.15,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p1500.csv"
+  },
+  {
+    "name": "m_n22_a0p1750",
+    "partner": "n22",
+    "alpha": 0.175,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p1750.csv"
+  },
+  {
+    "name": "m_n22_a0p2000",
+    "partner": "n22",
+    "alpha": 0.2,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p2000.csv"
+  },
+  {
+    "name": "m_n22_a0p2250",
+    "partner": "n22",
+    "alpha": 0.225,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p2250.csv"
+  },
+  {
+    "name": "m_n22_a0p2500",
+    "partner": "n22",
+    "alpha": 0.25,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p2500.csv"
+  },
+  {
+    "name": "m_n22_a0p2750",
+    "partner": "n22",
+    "alpha": 0.275,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p2750.csv"
+  },
+  {
+    "name": "m_n22_a0p3000",
+    "partner": "n22",
+    "alpha": 0.3,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p3000.csv"
+  },
+  {
+    "name": "m_n22_a0p3250",
+    "partner": "n22",
+    "alpha": 0.325,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p3250.csv"
+  },
+  {
+    "name": "m_n22_a0p3500",
+    "partner": "n22",
+    "alpha": 0.35,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p3500.csv"
+  },
+  {
+    "name": "m_n22_a0p3750",
+    "partner": "n22",
+    "alpha": 0.375,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p3750.csv"
+  },
+  {
+    "name": "m_n22_a0p4000",
+    "partner": "n22",
+    "alpha": 0.4,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p4000.csv"
+  },
+  {
+    "name": "m_n22_a0p4250",
+    "partner": "n22",
+    "alpha": 0.425,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p4250.csv"
+  },
+  {
+    "name": "m_n22_a0p4500",
+    "partner": "n22",
+    "alpha": 0.45,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p4500.csv"
+  },
+  {
+    "name": "m_n22_a0p4750",
+    "partner": "n22",
+    "alpha": 0.475,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p4750.csv"
+  },
+  {
+    "name": "m_n22_a0p5000",
+    "partner": "n22",
+    "alpha": 0.5,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p5000.csv"
+  },
+  {
+    "name": "m_n22_a0p6000",
+    "partner": "n22",
+    "alpha": 0.6,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p6000.csv"
+  },
+  {
+    "name": "m_n22_a0p7000",
+    "partner": "n22",
+    "alpha": 0.7,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p7000.csv"
+  },
+  {
+    "name": "m_n22_a0p8000",
+    "partner": "n22",
+    "alpha": 0.8,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p8000.csv"
+  },
+  {
+    "name": "m_n22_a0p9000",
+    "partner": "n22",
+    "alpha": 0.9,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a0p9000.csv"
+  },
+  {
+    "name": "m_n22_a1p0000",
+    "partner": "n22",
+    "alpha": 1.0,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_n22_a1p0000.csv"
+  },
+  {
+    "name": "m_e113_a0p0000",
+    "partner": "e113",
+    "alpha": 0.0,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p0000.csv"
+  },
+  {
+    "name": "m_e113_a0p0250",
+    "partner": "e113",
+    "alpha": 0.025,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p0250.csv"
+  },
+  {
+    "name": "m_e113_a0p0500",
+    "partner": "e113",
+    "alpha": 0.05,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p0500.csv"
+  },
+  {
+    "name": "m_e113_a0p0750",
+    "partner": "e113",
+    "alpha": 0.075,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p0750.csv"
+  },
+  {
+    "name": "m_e113_a0p1000",
+    "partner": "e113",
+    "alpha": 0.1,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p1000.csv"
+  },
+  {
+    "name": "m_e113_a0p1250",
+    "partner": "e113",
+    "alpha": 0.125,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p1250.csv"
+  },
+  {
+    "name": "m_e113_a0p1500",
+    "partner": "e113",
+    "alpha": 0.15,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p1500.csv"
+  },
+  {
+    "name": "m_e113_a0p1750",
+    "partner": "e113",
+    "alpha": 0.175,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p1750.csv"
+  },
+  {
+    "name": "m_e113_a0p2000",
+    "partner": "e113",
+    "alpha": 0.2,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p2000.csv"
+  },
+  {
+    "name": "m_e113_a0p2250",
+    "partner": "e113",
+    "alpha": 0.225,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p2250.csv"
+  },
+  {
+    "name": "m_e113_a0p2500",
+    "partner": "e113",
+    "alpha": 0.25,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p2500.csv"
+  },
+  {
+    "name": "m_e113_a0p2750",
+    "partner": "e113",
+    "alpha": 0.275,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p2750.csv"
+  },
+  {
+    "name": "m_e113_a0p3000",
+    "partner": "e113",
+    "alpha": 0.3,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p3000.csv"
+  },
+  {
+    "name": "m_e113_a0p3250",
+    "partner": "e113",
+    "alpha": 0.325,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p3250.csv"
+  },
+  {
+    "name": "m_e113_a0p3500",
+    "partner": "e113",
+    "alpha": 0.35,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p3500.csv"
+  },
+  {
+    "name": "m_e113_a0p3750",
+    "partner": "e113",
+    "alpha": 0.375,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p3750.csv"
+  },
+  {
+    "name": "m_e113_a0p4000",
+    "partner": "e113",
+    "alpha": 0.4,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p4000.csv"
+  },
+  {
+    "name": "m_e113_a0p4250",
+    "partner": "e113",
+    "alpha": 0.425,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p4250.csv"
+  },
+  {
+    "name": "m_e113_a0p4500",
+    "partner": "e113",
+    "alpha": 0.45,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p4500.csv"
+  },
+  {
+    "name": "m_e113_a0p4750",
+    "partner": "e113",
+    "alpha": 0.475,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p4750.csv"
+  },
+  {
+    "name": "m_e113_a0p5000",
+    "partner": "e113",
+    "alpha": 0.5,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p5000.csv"
+  },
+  {
+    "name": "m_e113_a0p6000",
+    "partner": "e113",
+    "alpha": 0.6,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p6000.csv"
+  },
+  {
+    "name": "m_e113_a0p7000",
+    "partner": "e113",
+    "alpha": 0.7,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p7000.csv"
+  },
+  {
+    "name": "m_e113_a0p8000",
+    "partner": "e113",
+    "alpha": 0.8,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p8000.csv"
+  },
+  {
+    "name": "m_e113_a0p9000",
+    "partner": "e113",
+    "alpha": 0.9,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a0p9000.csv"
+  },
+  {
+    "name": "m_e113_a1p0000",
+    "partner": "e113",
+    "alpha": 1.0,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e113_a1p0000.csv"
+  },
+  {
+    "name": "m_e306_a0p0000",
+    "partner": "e306",
+    "alpha": 0.0,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p0000.csv"
+  },
+  {
+    "name": "m_e306_a0p0250",
+    "partner": "e306",
+    "alpha": 0.025,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p0250.csv"
+  },
+  {
+    "name": "m_e306_a0p0500",
+    "partner": "e306",
+    "alpha": 0.05,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p0500.csv"
+  },
+  {
+    "name": "m_e306_a0p0750",
+    "partner": "e306",
+    "alpha": 0.075,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p0750.csv"
+  },
+  {
+    "name": "m_e306_a0p1000",
+    "partner": "e306",
+    "alpha": 0.1,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p1000.csv"
+  },
+  {
+    "name": "m_e306_a0p1250",
+    "partner": "e306",
+    "alpha": 0.125,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p1250.csv"
+  },
+  {
+    "name": "m_e306_a0p1500",
+    "partner": "e306",
+    "alpha": 0.15,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p1500.csv"
+  },
+  {
+    "name": "m_e306_a0p1750",
+    "partner": "e306",
+    "alpha": 0.175,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p1750.csv"
+  },
+  {
+    "name": "m_e306_a0p2000",
+    "partner": "e306",
+    "alpha": 0.2,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p2000.csv"
+  },
+  {
+    "name": "m_e306_a0p2250",
+    "partner": "e306",
+    "alpha": 0.225,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p2250.csv"
+  },
+  {
+    "name": "m_e306_a0p2500",
+    "partner": "e306",
+    "alpha": 0.25,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p2500.csv"
+  },
+  {
+    "name": "m_e306_a0p2750",
+    "partner": "e306",
+    "alpha": 0.275,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p2750.csv"
+  },
+  {
+    "name": "m_e306_a0p3000",
+    "partner": "e306",
+    "alpha": 0.3,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p3000.csv"
+  },
+  {
+    "name": "m_e306_a0p3250",
+    "partner": "e306",
+    "alpha": 0.325,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p3250.csv"
+  },
+  {
+    "name": "m_e306_a0p3500",
+    "partner": "e306",
+    "alpha": 0.35,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p3500.csv"
+  },
+  {
+    "name": "m_e306_a0p3750",
+    "partner": "e306",
+    "alpha": 0.375,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p3750.csv"
+  },
+  {
+    "name": "m_e306_a0p4000",
+    "partner": "e306",
+    "alpha": 0.4,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p4000.csv"
+  },
+  {
+    "name": "m_e306_a0p4250",
+    "partner": "e306",
+    "alpha": 0.425,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p4250.csv"
+  },
+  {
+    "name": "m_e306_a0p4500",
+    "partner": "e306",
+    "alpha": 0.45,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p4500.csv"
+  },
+  {
+    "name": "m_e306_a0p4750",
+    "partner": "e306",
+    "alpha": 0.475,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p4750.csv"
+  },
+  {
+    "name": "m_e306_a0p5000",
+    "partner": "e306",
+    "alpha": 0.5,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p5000.csv"
+  },
+  {
+    "name": "m_e306_a0p6000",
+    "partner": "e306",
+    "alpha": 0.6,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p6000.csv"
+  },
+  {
+    "name": "m_e306_a0p7000",
+    "partner": "e306",
+    "alpha": 0.7,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p7000.csv"
+  },
+  {
+    "name": "m_e306_a0p8000",
+    "partner": "e306",
+    "alpha": 0.8,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p8000.csv"
+  },
+  {
+    "name": "m_e306_a0p9000",
+    "partner": "e306",
+    "alpha": 0.9,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a0p9000.csv"
+  },
+  {
+    "name": "m_e306_a1p0000",
+    "partner": "e306",
+    "alpha": 1.0,
+    "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/margin_interp/m_e306_a1p0000.csv"
+  }
+]

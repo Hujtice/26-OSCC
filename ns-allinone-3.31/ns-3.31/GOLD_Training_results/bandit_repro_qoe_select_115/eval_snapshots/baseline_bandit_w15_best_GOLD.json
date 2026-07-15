@@ -1,0 +1,21 @@
+{
+  "paper_qoe": 83.81825388662598,
+  "util_pct": 44.43783915310566,
+  "loss_pct": 6.86279,
+  "skip_pct": 6.755737528283589,
+  "mean_owd_ms": 31.214814814814815,
+  "qoe_delay": 0.9508122157244965,
+  "qoe_U": 8.887567830621132,
+  "qoe_D": 19.01624431448993,
+  "qoe_L": 27.941163,
+  "qoe_FSR": 27.97327874151492,
+  "recv_frames": 8681,
+  "expect_frames": 9281,
+  "tag": "baseline_bandit_w15_best_GOLD",
+  "epoch": 0,
+  "trace_id": 0,
+  "updates": 175055,
+  "theta": "models/bandit_w15_best_GOLD.csv",
+  "eval_trace": "traces/traces/AItrans/AItrans_2.log",
+  "it": "pqoe_bandit_repro_qoe_select_115_baseline_bandit_w15_best_GOLD"
+}

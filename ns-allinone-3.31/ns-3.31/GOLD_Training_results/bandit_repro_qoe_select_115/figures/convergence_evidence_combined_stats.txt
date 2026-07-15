@@ -1,0 +1,10 @@
+phase_boundary=221165
+best_updates=117245
+ma_window=3000
+reward_ma_start=1.2186
+reward_ma_end=1.3629
+delta_theta_ma_early=1.510540e-04
+delta_theta_ma_late=1.383603e-04
+qoe_ma_start=86.4738
+qoe_ma_end=86.2966
+iter_range=1..437100

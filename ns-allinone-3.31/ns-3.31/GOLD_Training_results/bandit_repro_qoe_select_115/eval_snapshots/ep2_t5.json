@@ -1,0 +1,21 @@
+{
+  "paper_qoe": 79.99269171333033,
+  "util_pct": 45.58475733754512,
+  "loss_pct": 8.62833,
+  "skip_pct": 18.57793193149794,
+  "mean_owd_ms": 30.730550098231827,
+  "qoe_delay": 0.9518809412635345,
+  "qoe_U": 9.116951467509024,
+  "qoe_D": 19.03761882527069,
+  "qoe_L": 27.411500999999998,
+  "qoe_FSR": 24.426620420550616,
+  "recv_frames": 7630,
+  "expect_frames": 9226,
+  "tag": "ep2_t5",
+  "epoch": 2,
+  "trace_id": 5,
+  "updates": 276854,
+  "theta": "GOLD_Training_results/bandit_repro_qoe_select_115/checkpoints/ep02_after_t05.csv",
+  "eval_trace": "traces/traces/AItrans/AItrans_2.log",
+  "it": "pqoe_bandit_repro_qoe_select_115_ep2_t5"
+}

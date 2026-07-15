@@ -1,0 +1,13 @@
+reward_zoom_max=0
+ma_window=500
+reward_ma_start=0.6536
+reward_ma_end=0.7422
+reward_ma_late=0.7216
+delta_theta_ma_early=2.076569e-07
+delta_theta_ma_late=2.080371e-07
+qoe_ma_start=85.9462
+qoe_ma_end=89.5955
+qoe_ma_late=86.5813
+policy_rows=134021
+policy_iter_range=249059..383079
+delta_theta_note=logged_from_learner_training_trace

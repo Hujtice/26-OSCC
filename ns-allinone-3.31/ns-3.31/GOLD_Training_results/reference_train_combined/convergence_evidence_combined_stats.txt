@@ -1,0 +1,9 @@
+phase_boundary=249058
+ma_window=3000
+reward_ma_start=0.7692
+reward_ma_end=0.7386
+delta_theta_ma_early=8.432874e-05
+delta_theta_ma_late=2.034181e-07
+qoe_ma_start=86.1114
+qoe_ma_end=87.3122
+iter_range=1..383079

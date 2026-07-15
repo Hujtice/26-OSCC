@@ -1,0 +1,5 @@
+max_iter_v2=full
+phase_boundary_iter=249058
+v2_rows=249058
+phase2_rows=134021
+total_iter_end=383079

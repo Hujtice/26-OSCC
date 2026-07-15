@@ -1,0 +1,2 @@
+epoch,trace,start_updates,end_updates,n_rt_groups,mean_avg_reward,baseline,theta_norm
+2,3,249059,383079,134021,0.7214124549212338,,2.21025

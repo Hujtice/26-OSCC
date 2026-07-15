@@ -7,6 +7,7 @@
 # ========== 临时/日志文件 ==========
 *.log
 *.tmp
-*.csv
+# CSV results under GOLD_Training_results/models are tracked via repo-root whitelist;
+# keep ignoring loose scratch CSVs in this tree by default if needed later.
 
 build/

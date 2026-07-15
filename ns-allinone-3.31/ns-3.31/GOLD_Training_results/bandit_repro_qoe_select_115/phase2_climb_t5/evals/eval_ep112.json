@@ -1,0 +1,26 @@
+{
+  "ep": 112,
+  "global_mean": 1.2977009825395496,
+  "per_rt": {
+    "1": 0.8663509941087614,
+    "2": 0.875619990521327,
+    "3": 1.0504329270833332,
+    "4": 1.206488043956044,
+    "5": 1.249590550274223,
+    "6": 1.3308574652509653
+  },
+  "gaps": {
+    "1": -0.013769924627380581,
+    "2": -0.16049733482028794,
+    "3": 0.028435828761990356,
+    "4": 0.23822991219928713,
+    "5": 0.1673326609299608,
+    "6": 0.06405855078751266
+  },
+  "n_rt_ge_p1": 4,
+  "min_gap": -0.16049733482028794,
+  "sum_gap": 0.3237896932310824,
+  "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/checkpoints/climb_ep112.csv",
+  "reward_csv": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/bandit_repro_climbx_t5_eval_ep112_AItrans_5_gcc_1_mu=1.000000_L=0.010000_Frame-Rt-Reward.csv",
+  "target": "freeze_baseline"
+}

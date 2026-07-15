@@ -1,0 +1,6 @@
+# BanditMuLearner persistent theta (Route A, dim=7)
+# Original OSCC-115 best run: QoE=83.95, skip=7.02%, updates=175055
+baseline,update_count
+0.642943,175055
+theta
+1.60236,-2.11172,-2.11172,-7.24293,0.709262,6.34162,-0.285982

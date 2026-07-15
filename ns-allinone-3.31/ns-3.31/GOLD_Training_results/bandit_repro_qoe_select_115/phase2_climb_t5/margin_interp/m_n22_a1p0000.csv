@@ -1,0 +1,5 @@
+# BanditMuLearner persistent theta (Route A, dim=7)
+baseline,update_count
+1.12239,377254
+theta
+0.6609042801,-0.6748950315,-0.6632944558,-1.172326454,0.05814959373,1.216289172,0.3338624963

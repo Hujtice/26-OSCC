@@ -1,0 +1,21 @@
+{
+  "trace_id": 5,
+  "per_rt": {
+    "1": 0.880120918736142,
+    "2": 1.036117325341615,
+    "3": 1.021997098321343,
+    "4": 0.9682581317567568,
+    "5": 1.0822578893442623,
+    "6": 1.2667989144634526,
+    "global": 1.221452989911628
+  },
+  "top_rts": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "reward_csv": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/p1_baseline_t5_AItrans_5_gcc_1_mu=1.000000_L=0.010000_Frame-Rt-Reward.csv"
+}

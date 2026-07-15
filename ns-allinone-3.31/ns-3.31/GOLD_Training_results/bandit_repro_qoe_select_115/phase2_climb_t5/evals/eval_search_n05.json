@@ -1,0 +1,26 @@
+{
+  "ep": "search_n05",
+  "global_mean": 1.1225473691621577,
+  "per_rt": {
+    "1": 0.8037227233120113,
+    "2": 0.9442161811221945,
+    "3": 1.1703111292129835,
+    "4": 1.2266587747035573,
+    "5": 1.1722416580168777,
+    "6": 1.2683763688775511
+  },
+  "gaps": {
+    "1": -0.07639819542413062,
+    "2": -0.09190114421942042,
+    "3": 0.14831403089164064,
+    "4": 0.25840064294680054,
+    "5": 0.08998376867261548,
+    "6": 0.0015774544140985114
+  },
+  "n_rt_ge_p1": 4,
+  "min_gap": -0.09190114421942042,
+  "sum_gap": 0.32997655728160413,
+  "ckpt": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/interp/interp_n05.csv",
+  "reward_csv": "/home/hjt/OSCC/ns-allinone-3.31/ns-3.31/GOLD_Training_results/bandit_repro_qoe_select_115/phase2_climb_t5/bandit_repro_search_t5_n05_AItrans_5_gcc_1_mu=1.000000_L=0.010000_Frame-Rt-Reward.csv",
+  "target": "freeze_baseline"
+}

@@ -1,0 +1,11 @@
+conv_iter=79978
+post_samples_reward=169081
+reward_mean=0.7599
+reward_std=0.0626
+reward_cv=0.0824
+qoe_mean=86.3851
+qoe_std=0.4615
+delta_theta_mean=6.826408e-05
+delta_theta_std=4.884157e-05
+epoch2_reward_mean=nan
+epoch2_reward_std=nan

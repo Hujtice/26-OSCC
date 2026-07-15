@@ -1,0 +1,10 @@
+phase_boundary=249058
+ma_window=10000
+n_episodes=30
+episode_reward_start=0.8343
+episode_reward_end=0.7214
+delta_theta_ma_early=8.471336e-05
+delta_theta_ma_late=2.062289e-07
+qoe_ma_start=86.1639
+qoe_ma_end=86.8091
+note=episode_aggregated_no_raw_spikes
